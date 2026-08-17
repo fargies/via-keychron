@@ -20,14 +20,81 @@
 ** Author: Sylvain Fargier <fargier.sylvain@gmail.com>
 */
 
+use std::collections::HashMap;
+
 use anyhow::Result;
 use clap::{ArgMatches, Command};
 use hidapi::HidApi;
 
-pub trait CommandTrait {
-    const CMD: &str;
+pub trait CommandTrait: Send + Sync {
+    fn name(&self) -> &'static str;
 
-    fn command() -> Command;
+    fn command(&self) -> Command;
 
-    fn execute(hid: &HidApi, args: &ArgMatches) -> Result<()>;
+    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()>;
+}
+
+macro_rules! create_command {
+    ($name:ident) => {
+        struct $name {}
+        impl $name {
+            pub fn boxed() -> Box<dyn CommandTrait> {
+                Box::new(Self {})
+            }
+        }
+    };
+}
+pub(crate) use create_command;
+
+pub struct CommandRegistry {
+    /// Commands database
+    ///
+    /// Order is important for coherent "help" implementation
+    db: Vec<Box<dyn CommandTrait>>,
+    /// Quick reference
+    map: HashMap<String, usize>,
+}
+
+impl CommandRegistry {
+    /// register commands from the registry
+    pub fn register(&self, command: Command) -> Command {
+        command.subcommands(self.db.iter().map(|cmd| cmd.command()))
+    }
+
+    /// execute matching command
+    ///
+    /// returns `Ok(false)` if no such command exist in the registry
+    pub fn execute(&self, hid: &HidApi, cmd: &str, args: &ArgMatches) -> Result<bool> {
+        match self.map.get(cmd) {
+            Some(&index) => self.db[index].execute(hid, args).and(Ok(true)),
+            None => Ok(false),
+        }
+    }
+
+    /// get command from registry
+    pub fn get<'a>(&'a self, cmd: &str) -> Option<&'a Box<dyn CommandTrait>> {
+        self.map.get(cmd).and_then(|&index| self.db.get(index))
+    }
+
+    /// iterate the registry
+    pub fn iter(&self) -> impl Iterator<Item = &Box<dyn CommandTrait>> {
+        self.db.iter()
+    }
+}
+
+impl<T> From<T> for CommandRegistry
+where
+    Vec<Box<dyn CommandTrait>>: From<T>,
+{
+    fn from(value: T) -> Self {
+        let db: Vec<Box<dyn CommandTrait>> = value.into();
+        CommandRegistry {
+            map: HashMap::from_iter(
+                db.iter()
+                    .enumerate()
+                    .map(|(index, cmd)| (cmd.name().to_string(), index)),
+            ),
+            db,
+        }
+    }
 }

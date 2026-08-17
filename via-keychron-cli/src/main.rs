@@ -196,7 +196,7 @@ fn main() {
                 .about("Retrieve detailed information from device")
                 .arg(arg!(-d --device <DEVICE> "keyboard device")),
         )
-        .defer(misc::register)
+        .defer(|cmd| misc::MISC.register(cmd))
         .get_matches();
 
     let hid = HidApi::new().expect("failed to open hidapi");
@@ -205,7 +205,7 @@ fn main() {
         .map_or(Ok(()), |(cmd, args)| match cmd {
             "list" => list_devices(&hid, args),
             "info" => show_info(&hid, args),
-            cmd if misc::execute(&hid, cmd, args)? => Ok(()),
+            cmd if misc::MISC.execute(&hid, cmd, args)? => Ok(()),
             _ => Err(anyhow!("unknown subcommand {cmd}")),
         });
     if let Err(err) = ret {

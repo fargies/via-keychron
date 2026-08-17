@@ -20,6 +20,8 @@
 ** Author: Sylvain Fargier <fargier.sylvain@gmail.com>
 */
 
+use std::sync::LazyLock;
+
 use anyhow::{Result, anyhow};
 use clap::{Arg, ArgMatches, Command, arg, value_parser};
 use colored::Colorize;
@@ -29,32 +31,23 @@ use via_protocol_keychron::{
     ViaKeychronProtocol,
 };
 
-use crate::{command::CommandTrait, find_keyboard, print_list, utils::DisplayIter};
+use crate::{
+    command::{CommandRegistry, CommandTrait, create_command},
+    find_keyboard, print_list,
+    utils::DisplayIter,
+};
 
-pub fn register(command: Command) -> Command {
-    command
-        .subcommand(Debounce::command())
-        .subcommand(DfuInfo::command())
-        .subcommand(Language::command())
-        .subcommand(Nkro::command())
-        .subcommand(ReportRate::command())
-        .subcommand(SnapClick::command())
-        .subcommand(WirelessLpm::command())
-}
-
-pub fn execute(hid: &HidApi, cmd: &str, args: &ArgMatches) -> Result<bool> {
-    match cmd {
-        Debounce::CMD => Debounce::execute(hid, args)?,
-        DfuInfo::CMD => DfuInfo::execute(hid, args)?,
-        Language::CMD => Language::execute(hid, args)?,
-        Nkro::CMD => Nkro::execute(hid, args)?,
-        ReportRate::CMD => ReportRate::execute(hid, args)?,
-        SnapClick::CMD => SnapClick::execute(hid, args)?,
-        WirelessLpm::CMD => WirelessLpm::execute(hid, args)?,
-        _ => return Ok(false),
-    }
-    Ok(true)
-}
+pub static MISC: LazyLock<CommandRegistry> = LazyLock::new(|| {
+    CommandRegistry::from([
+        Debounce::boxed(),
+        DfuInfo::boxed(),
+        Language::boxed(),
+        Nkro::boxed(),
+        ReportRate::boxed(),
+        SnapClick::boxed(),
+        WirelessLpm::boxed(),
+    ])
+});
 
 pub fn check_feature(proto: &ViaKeychronProtocol, feature: VKMiscFeatures) -> Result<()> {
     if !proto.get_misc_info()?.features.contains(feature) {
@@ -64,13 +57,15 @@ pub fn check_feature(proto: &ViaKeychronProtocol, feature: VKMiscFeatures) -> Re
     }
 }
 
-struct Debounce {}
+create_command!(Debounce);
 
 impl CommandTrait for Debounce {
-    const CMD: &str = "debounce";
+    fn name(&self) -> &'static str {
+        "debounce"
+    }
 
-    fn command() -> Command {
-        Command::new(Self::CMD)
+    fn command(&self) -> Command {
+        Command::new(self.name())
             .about("Debounce related configuration")
             .defer(|cmd| {
                 cmd.args([
@@ -95,7 +90,7 @@ impl CommandTrait for Debounce {
             })
     }
 
-    fn execute(hid: &HidApi, args: &ArgMatches) -> Result<()> {
+    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
         let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKMiscFeatures::DEBOUNCE)?;
@@ -129,18 +124,20 @@ impl CommandTrait for Debounce {
     }
 }
 
-struct DfuInfo {}
+create_command!(DfuInfo);
 
 impl CommandTrait for DfuInfo {
-    const CMD: &str = "dfu-info";
+    fn name(&self) -> &'static str {
+        "dfu-info"
+    }
 
-    fn command() -> Command {
-        Command::new(Self::CMD)
+    fn command(&self) -> Command {
+        Command::new(self.name())
             .about("Low-level micro-controller information")
             .arg(arg!(-d --device <DEVICE> "keyboard device"))
     }
 
-    fn execute(hid: &HidApi, args: &ArgMatches) -> Result<()> {
+    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
         let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKMiscFeatures::DFU_INFO)?;
@@ -155,13 +152,15 @@ impl CommandTrait for DfuInfo {
     }
 }
 
-struct Language {}
+create_command!(Language);
 
 impl CommandTrait for Language {
-    const CMD: &str = "language";
+    fn name(&self) -> &'static str {
+        "language"
+    }
 
-    fn command() -> Command {
-        Command::new(Self::CMD)
+    fn command(&self) -> Command {
+        Command::new(self.name())
             .about("Language layout configuration")
             .defer(|cmd| {
                 cmd.args([
@@ -182,7 +181,7 @@ impl CommandTrait for Language {
             })
     }
 
-    fn execute(hid: &HidApi, args: &ArgMatches) -> Result<()> {
+    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
         let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKMiscFeatures::LANGUAGE)?;
@@ -196,13 +195,15 @@ impl CommandTrait for Language {
     }
 }
 
-struct Nkro {}
+create_command!(Nkro);
 
 impl CommandTrait for Nkro {
-    const CMD: &str = "nkro";
+    fn name(&self) -> &'static str {
+        "nkro"
+    }
 
-    fn command() -> Command {
-        Command::new(Self::CMD)
+    fn command(&self) -> Command {
+        Command::new(self.name())
             .about("N-Key Rollover (NKRO) configuration")
             .defer(|cmd| {
                 cmd.args([
@@ -214,7 +215,7 @@ impl CommandTrait for Nkro {
             })
     }
 
-    fn execute(hid: &HidApi, args: &ArgMatches) -> Result<()> {
+    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
         let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKMiscFeatures::NKRO)?;
@@ -240,13 +241,15 @@ impl CommandTrait for Nkro {
     }
 }
 
-struct ReportRate {}
+create_command!(ReportRate);
 
 impl CommandTrait for ReportRate {
-    const CMD: &str = "report-rate";
+    fn name(&self) -> &'static str {
+        "report-rate"
+    }
 
-    fn command() -> Command {
-        Command::new(Self::CMD)
+    fn command(&self) -> Command {
+        Command::new(self.name())
             .about("Report-rate configuration")
             .defer(|cmd| {
                 cmd.args([
@@ -256,7 +259,7 @@ impl CommandTrait for ReportRate {
             })
     }
 
-    fn execute(hid: &HidApi, args: &ArgMatches) -> Result<()> {
+    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
         let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKMiscFeatures::REPORT_RATE)?;
@@ -274,13 +277,15 @@ impl CommandTrait for ReportRate {
     }
 }
 
-struct SnapClick {}
+create_command!(SnapClick);
 
 impl CommandTrait for SnapClick {
-    const CMD: &str = "snap-click";
+    fn name(&self) -> &'static str {
+        "snap-click"
+    }
 
-    fn command() -> Command {
-        Command::new(Self::CMD)
+    fn command(&self) -> Command {
+        Command::new(self.name())
             .about("Snap-click configuration")
             .defer(|cmd| {
                 cmd.infer_subcommands(true)
@@ -318,7 +323,7 @@ impl CommandTrait for SnapClick {
             })
     }
 
-    fn execute(hid: &HidApi, args: &ArgMatches) -> Result<()> {
+    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
         let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
         let proto = ViaKeychronProtocol::new(&kbd);
 
@@ -374,13 +379,15 @@ impl CommandTrait for SnapClick {
     }
 }
 
-struct WirelessLpm {}
+create_command!(WirelessLpm);
 
 impl CommandTrait for WirelessLpm {
-    const CMD: &str = "wireless-lpm";
+    fn name(&self) -> &'static str {
+        "wireless-lpm"
+    }
 
-    fn command() -> Command {
-        Command::new(Self::CMD)
+    fn command(&self) -> Command {
+        Command::new(self.name())
             .visible_alias("lpm")
             .arg(arg!(-d --device <DEVICE> "keyboard device"))
             .about("Wireless LPM configuration")
@@ -400,7 +407,7 @@ impl CommandTrait for WirelessLpm {
             })
     }
 
-    fn execute(hid: &HidApi, args: &ArgMatches) -> Result<()> {
+    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
         let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKMiscFeatures::WIRELESS_LPM)?;
@@ -425,8 +432,14 @@ impl CommandTrait for WirelessLpm {
         };
         println!("{}", "Wireless LPM Info".blue().bold().underline());
         print_list!(
-            ("Backlit Disable Time [seconds]", lpm.get_backlit_disable_time()),
-            ("Connected Idle Time [seconds]", lpm.get_connected_idle_time())
+            (
+                "Backlit Disable Time [seconds]",
+                lpm.get_backlit_disable_time()
+            ),
+            (
+                "Connected Idle Time [seconds]",
+                lpm.get_connected_idle_time()
+            )
         );
         Ok(())
     }
