@@ -1,0 +1,3 @@
+[submodule "via-protocol-keychron"]
+	path = via-protocol-keychron
+	url = https://github.com/fargies/via_protocol_keychron.git

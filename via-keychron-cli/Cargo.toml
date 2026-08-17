@@ -1,0 +1,27 @@
+
+[package]
+name = "via-keychron-cli"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "vk"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.104"
+clap = { version = "4.6.6", features = ["cargo"] }
+colored = "3.1.1"
+hidapi = "2.6.6"
+serde = { version = "1.0.229", features = ["derive"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+via_protocol_keychron = { path = "../via-protocol-keychron", features = [
+    "serde",
+] }
+yaml_serde = "0.10.6"
+
+[dev-dependencies]
+ctor = "1.0.13"
+regex = "1.13.1"
+serial_test = { version = "4.0.1", features = ["file_locks"] }
