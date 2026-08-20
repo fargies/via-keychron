@@ -20,6 +20,9 @@
 ** Author: Sylvain Fargier <fargier.sylvain@gmail.com>
 */
 
+mod range;
+pub(crate) use range::RangeGeneric;
+
 pub(crate) enum DisplayAsDebug<'a, T> {
     Borrowed(&'a T),
     Owned(T),

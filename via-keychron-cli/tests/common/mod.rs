@@ -20,10 +20,37 @@
 ** Author: Sylvain Fargier <fargier.sylvain@gmail.com>
 */
 
-use std::sync::LazyLock;
+// common is not always fully used
+#![allow(dead_code)]
 
-use hidapi::HidApi;
-use via_protocol_keychron::{KeyboardDevice, ViaResult, discover_keyboards};
+use std::{process::Command, sync::LazyLock};
+
+use anyhow::{Result, anyhow};
+use regex::Regex;
+
+pub const VK_BIN: &str = std::env!("CARGO_BIN_EXE_vk");
+pub static DEVICE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^  (?<name>.*) \((?<usb_id>[0-9a-f]{4}:[0-9a-f]{4})\) (?<uuid>[0-9A-F]+)$")
+        .unwrap()
+});
+
+pub fn get_keyboard() -> Result<String> {
+    let ret = Command::new(VK_BIN).args(["list"]).output()?;
+    assert!(ret.status.success(), "failed to run command");
+    let output = str::from_utf8(&ret.stdout)?;
+
+    DEVICE_RE
+        .captures(
+            output
+                .lines()
+                .next()
+                .ok_or_else(|| anyhow!("no keyboard found: {output:?}"))?,
+        )
+        .ok_or_else(|| anyhow!("invalid keyboard string: {output:?}"))?
+        .name("usb_id")
+        .map(|m| m.as_str().to_string())
+        .ok_or_else(|| anyhow!("failed to capture usb_id"))
+}
 
 #[ctor::ctor(unsafe)]
 fn setup() {
@@ -32,14 +59,11 @@ fn setup() {
     };
     Registry::default()
         .with(EnvFilter::from_default_env())
-        .with(fmt::layer().with_test_writer())
+        .with(
+            fmt::layer()
+                .with_test_writer()
+                .with_file(true)
+                .with_line_number(true),
+        )
         .init();
-}
-
-pub static HID: LazyLock<HidApi> = LazyLock::new(|| HidApi::new().expect("failed to open hidapi"));
-
-pub fn get_keyboard(api: &HidApi) -> ViaResult<KeyboardDevice> {
-    let keyboards = discover_keyboards(api);
-    assert!(!keyboards.is_empty());
-    KeyboardDevice::open(api, keyboards.first().unwrap().clone())
 }

@@ -20,12 +20,14 @@
 ** Author: Sylvain Fargier <fargier.sylvain@gmail.com>
 */
 
+use std::io::stderr;
+
 use anyhow::{Result, anyhow};
 use clap::{ArgMatches, Command, arg, command};
 use colored::Colorize;
 use hidapi::HidApi;
 use tracing_subscriber::{EnvFilter, Registry, fmt, layer::SubscriberExt, util::SubscriberInitExt};
-use via_protocol_keychron::{KeyboardDevice, ViaKeychronProtocol, discover_keyboards};
+use via_protocol_keychron::{KeyboardDevice, VKFeatures, ViaKeychronProtocol, discover_keyboards};
 
 mod command;
 mod misc;
@@ -89,6 +91,16 @@ macro_rules! print_list {
     }
 }
 pub(crate) use print_list;
+
+use crate::command::CommandTrait;
+
+pub fn check_feature(proto: &ViaKeychronProtocol, feature: VKFeatures) -> Result<()> {
+    if !proto.get_support_features()?.contains(feature) {
+        Err(anyhow!("Feature not supported on this device"))
+    } else {
+        Ok(())
+    }
+}
 
 fn show_info(hid: &HidApi, args: &ArgMatches) -> Result<()> {
     let kbd = find_keyboard(hid, args.get_one("device"))?;
@@ -180,12 +192,13 @@ fn show_info(hid: &HidApi, args: &ArgMatches) -> Result<()> {
 fn main() {
     Registry::default()
         .with(EnvFilter::from_default_env())
-        .with(fmt::layer())
+        .with(fmt::layer().with_writer(stderr))
         .init();
 
     let matches = command!()
         .subcommand_required(true)
         .infer_subcommands(true)
+        .infer_long_args(true)
         .subcommand(
             Command::new("list")
                 .aliases(["list-devices"])
@@ -196,7 +209,10 @@ fn main() {
                 .about("Retrieve detailed information from device")
                 .arg(arg!(-d --device <DEVICE> "keyboard device")),
         )
-        .defer(|cmd| misc::MISC.register(cmd))
+        .defer(|cmd| {
+            let cmd = misc::MISC.register(cmd);
+            rgb::RGB.register(cmd)
+        })
         .get_matches();
 
     let hid = HidApi::new().expect("failed to open hidapi");
@@ -205,7 +221,8 @@ fn main() {
         .map_or(Ok(()), |(cmd, args)| match cmd {
             "list" => list_devices(&hid, args),
             "info" => show_info(&hid, args),
-            cmd if misc::MISC.execute(&hid, cmd, args)? => Ok(()),
+            cmd if misc::MISC.dispatch(&hid, cmd, args)? => Ok(()),
+            cmd if rgb::RGB.dispatch(&hid, cmd, args)? => Ok(()),
             _ => Err(anyhow!("unknown subcommand {cmd}")),
         });
     if let Err(err) = ret {

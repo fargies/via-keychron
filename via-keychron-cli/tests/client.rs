@@ -20,20 +20,16 @@
 ** Author: Sylvain Fargier <fargier.sylvain@gmail.com>
 */
 
+mod common;
+
 /* to eliminate this from coverage stats */
 mod tests {
+    use std::process::Command;
 
-    static DEVICE_RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^  (?<name>.*) \((?<usb_id>[0-9a-f]{4}:[0-9a-f]{4})\) (?<uuid>[0-9A-F]+)$")
-            .unwrap()
-    });
-    const VK_BIN: &str = std::env!("CARGO_BIN_EXE_vk");
-
-    use std::{process::Command, sync::LazyLock};
-
-    use anyhow::{Result, anyhow};
-    use regex::Regex;
+    use anyhow::Result;
     use serial_test::file_serial;
+
+    use crate::common::{DEVICE_RE, VK_BIN, get_keyboard};
 
     #[test]
     #[file_serial(device)]
@@ -51,24 +47,6 @@ mod tests {
             );
         }
         Ok(())
-    }
-
-    fn get_keyboard() -> Result<String> {
-        let ret = Command::new(VK_BIN).args(["list"]).output()?;
-        assert!(ret.status.success(), "failed to run command");
-        let output = str::from_utf8(&ret.stdout)?;
-
-        DEVICE_RE
-            .captures(
-                output
-                    .lines()
-                    .next()
-                    .ok_or_else(|| anyhow!("no keyboard found"))?,
-            )
-            .ok_or_else(|| anyhow!("invalid keyboard string"))?
-            .name("usb_id")
-            .map(|m| m.as_str().to_string())
-            .ok_or_else(|| anyhow!("failed to capture usb_id"))
     }
 
     #[test]

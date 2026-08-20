@@ -12,12 +12,15 @@ path = "src/main.rs"
 anyhow = "1.0.104"
 clap = { version = "4.6.6", features = ["cargo"] }
 colored = "3.1.1"
+csscolorparser = "0.8.3"
 hidapi = "2.6.6"
+num-traits = "0.2.19"
+regex = "1.13.1"
 serde = { version = "1.0.229", features = ["derive"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 via_protocol_keychron = { path = "../via-protocol-keychron", features = [
-    "serde",
+    "serde", "csscolorparser"
 ] }
 yaml_serde = "0.10.6"
 

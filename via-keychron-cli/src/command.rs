@@ -32,19 +32,29 @@ pub trait CommandTrait: Send + Sync {
     fn command(&self) -> Command;
 
     fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()>;
+
+    fn register(&self, command: Command) -> Command {
+        command.subcommand(self.command())
+    }
+
+    fn dispatch(&self, hid: &HidApi, cmd: &str, args: &ArgMatches) -> Result<bool> {
+        if cmd == self.name() {
+            self.execute(hid, args).and(Ok(true))
+        } else {
+            Ok(false)
+        }
+    }
 }
 
-macro_rules! create_command {
-    ($name:ident) => {
-        struct $name {}
-        impl $name {
-            pub fn boxed() -> Box<dyn CommandTrait> {
-                Box::new(Self {})
-            }
-        }
-    };
+pub trait BoxedCommandTrait {
+    fn boxed() -> Box<dyn CommandTrait>;
 }
-pub(crate) use create_command;
+
+impl<T> BoxedCommandTrait for T where T: Default + CommandTrait + 'static {
+    fn boxed() -> Box<dyn CommandTrait> {
+        Box::new(Self::default())
+    }
+}
 
 pub struct CommandRegistry {
     /// Commands database
@@ -64,7 +74,7 @@ impl CommandRegistry {
     /// execute matching command
     ///
     /// returns `Ok(false)` if no such command exist in the registry
-    pub fn execute(&self, hid: &HidApi, cmd: &str, args: &ArgMatches) -> Result<bool> {
+    pub fn dispatch(&self, hid: &HidApi, cmd: &str, args: &ArgMatches) -> Result<bool> {
         match self.map.get(cmd) {
             Some(&index) => self.db[index].execute(hid, args).and(Ok(true)),
             None => Ok(false),
@@ -72,8 +82,8 @@ impl CommandRegistry {
     }
 
     /// get command from registry
-    pub fn get<'a>(&'a self, cmd: &str) -> Option<&'a Box<dyn CommandTrait>> {
-        self.map.get(cmd).and_then(|&index| self.db.get(index))
+    pub fn get<'a>(&'a self, cmd: &str) -> Option<&'a dyn CommandTrait> {
+        self.map.get(cmd).and_then(|&index| self.db.get(index).map(|v| v.as_ref()))
     }
 
     /// iterate the registry
