@@ -34,7 +34,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 /// Item suitable for RangeGeneric
 pub trait RangeItem: Num + Copy + Bounded + PartialOrd + CheckedAdd {}
 
-impl<U> RangeItem for U where U: Num + Copy + Bounded + PartialOrd+ CheckedAdd {}
+impl<U> RangeItem for U where U: Num + Copy + Bounded + PartialOrd + CheckedAdd {}
 
 /// Generic range implementation
 ///
@@ -133,6 +133,13 @@ impl<U: RangeItem> RangeGeneric<U> {
         } else {
             Some(U::zero())
         }
+    }
+
+    /// Check if the range is upper bounded
+    ///
+    /// Convenient if you don't want to cover the entire range still using [RangeGeneic::end]
+    pub fn is_upper_bounded(&self) -> bool {
+        !matches!(self, RangeGeneric::RangeFrom(_) | RangeGeneric::RangeFull)
     }
 }
 

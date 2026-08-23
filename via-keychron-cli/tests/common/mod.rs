@@ -34,6 +34,12 @@ pub static DEVICE_RE: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 
+pub fn vk_command() -> Command {
+    let mut cmd = Command::new(VK_BIN);
+    cmd.envs([("NO_COLOR", "1"), ("RUST_LOG", "")]);
+    cmd
+}
+
 pub fn get_keyboard() -> Result<String> {
     let ret = Command::new(VK_BIN).args(["list"]).output()?;
     assert!(ret.status.success(), "failed to run command");

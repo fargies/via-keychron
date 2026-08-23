@@ -97,12 +97,7 @@ impl CommandTrait for MixedLayout {
                     args.get_many::<RangeGeneric<u8>>("key")
                         .unwrap()
                         .find_map(|led| {
-                            if led.end() as usize >= led_count
-                                && !matches!(
-                                    led,
-                                    RangeGeneric::RangeFrom(_) | RangeGeneric::RangeFull
-                                )
-                            {
+                            if led.end() as usize >= led_count && led.is_upper_bounded() {
                                 Some(anyhow!("invalid led index: {led} (led_count={led_count})"))
                             } else {
                                 None
@@ -144,15 +139,16 @@ impl CommandTrait for MixedLayout {
             Some(("set", args)) => {
                 let region_count = proto.get_mixed_info()?.get_region_count();
                 let led_count = proto.get_led_count()?;
+                /* validate args */
                 if let Some(err) =
                     args.get_many::<KeyRegionArg>("key")
                         .unwrap()
                         .find_map(|(led, region)| {
                             if *region >= region_count {
                                 Some(anyhow!(
-                                    "invalid region for key: {region} (region_count={region_count})"
+                                    "invalid region: {region} (region_count={region_count})"
                                 ))
-                            } else if led.end() as usize >= led_count {
+                            } else if led.end() as usize >= led_count && led.is_upper_bounded() {
                                 Some(anyhow!("invalid led index: {led} (led_count={led_count})"))
                             } else {
                                 None
@@ -162,14 +158,18 @@ impl CommandTrait for MixedLayout {
                     return Err(err);
                 }
 
-                for (key, range) in args.get_many::<KeyRegionArg>("key").unwrap() {
-                    let mut part = VKRgbMixedRegions::load_part(
-                        &proto,
-                        key.start(),
-                        key.end() - key.start() + 1,
-                    )?;
-                    part.regions.fill(*range);
-                    part.send(&proto)?;
+                for (key, region) in args.get_many::<KeyRegionArg>("key").unwrap() {
+                    let start = key.start() as usize;
+                    let len = key
+                        .checked_len()
+                        .map(|v| (v as usize).min(led_count - start))
+                        .unwrap_or(led_count - start);
+                    tracing::warn!("sending {} {}", key.start(), len);
+                    let region = VKRgbMixedRegions {
+                        start: key.start(),
+                        regions: vec![*region; len],
+                    };
+                    region.send(&proto)?;
                 }
             }
             _ => {

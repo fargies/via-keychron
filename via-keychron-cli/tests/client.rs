@@ -29,12 +29,12 @@ mod tests {
     use anyhow::Result;
     use serial_test::file_serial;
 
-    use crate::common::{DEVICE_RE, VK_BIN, get_keyboard};
+    use crate::common::{DEVICE_RE, vk_command, get_keyboard};
 
     #[test]
     #[file_serial(device)]
     fn device_list() -> Result<()> {
-        let ret = Command::new(VK_BIN).args(["list"]).output()?;
+        let ret = vk_command().args(["list"]).output()?;
         assert!(ret.status.success(), "failed to run command");
         let output = str::from_utf8(&ret.stdout)?;
         let keyboards = output.lines().map(String::from).collect::<Vec<_>>();
@@ -60,7 +60,7 @@ mod tests {
     #[file_serial(device)]
     fn keyboard_info() -> Result<()> {
         let kbd = get_keyboard()?;
-        let ret = Command::new(VK_BIN)
+        let ret = vk_command()
             .args(["info", "--device", kbd.as_str()])
             .output()?;
         assert!(ret.status.success(), "failed to get device info");

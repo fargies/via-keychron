@@ -35,12 +35,13 @@ use crate::{
 };
 
 mod layout;
+mod effect;
 
 static REGISTRY: LazyLock<CommandRegistry> = LazyLock::new(|| {
     CommandRegistry::from([
         MixedInfo::boxed(),
         layout::MixedLayout::boxed(),
-        MixedEffect::boxed(),
+        effect::MixedEffect::boxed(),
     ])
 });
 
@@ -90,40 +91,6 @@ impl CommandTrait for MixedInfo {
             ("Regions", info.get_region_count()),
             ("Effects per Region", info.get_effects_per_region())
         );
-        Ok(())
-    }
-}
-
-#[derive(Default)]
-struct MixedEffect {}
-
-impl CommandTrait for MixedEffect {
-    fn name(&self) -> &'static str {
-        "effect"
-    }
-
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .visible_alias("effect-list")
-            .about("Effect list information")
-    }
-
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
-        let proto = ViaKeychronProtocol::new(&kbd);
-        check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
-
-        let info = proto.get_mixed_info()?;
-        for region in 0..info.get_region_count() {
-            println!(
-                "{}",
-                format!("RGB Mixed Region {}:", region).bold().underline()
-            );
-            // print_list!(
-            //     ("Regions", info.get_region_count()),
-            //     ("Effects per Region", info.get_effects_per_region())
-            // );
-        }
         Ok(())
     }
 }
