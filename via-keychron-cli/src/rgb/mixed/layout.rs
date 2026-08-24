@@ -20,13 +20,20 @@
 ** Author: Sylvain Fargier <fargier.sylvain@gmail.com>
 */
 
+use std::collections::BTreeMap;
+
 use anyhow::{Result, anyhow};
-use clap::{Arg, ArgAction, ArgMatches, Command};
+use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
 use colored::{Color, Colorize};
 use hidapi::HidApi;
 use via_protocol_keychron::{VKFeatures, VKRgbMixedRegions, VKRgbTrait, ViaKeychronProtocol};
 
-use crate::{check_feature, command::CommandTrait, find_keyboard, utils::RangeGeneric};
+use crate::{
+    check_feature,
+    command::CommandTrait,
+    find_keyboard,
+    utils::{DisplayIter, RangeGeneric, yaml_arg_parse},
+};
 
 type KeyRegionArg = (RangeGeneric<u8>, u8);
 
@@ -70,7 +77,11 @@ impl CommandTrait for MixedLayout {
                             .required(true)
                             .value_name("led_index:region")
                             .value_parser(parse_key_region_arg)
-                            .action(ArgAction::Append)]),
+                            .action(ArgAction::Append)])
+                        .arg( Arg::new("yaml").long("yaml").short('y')
+                            .num_args(0..=1).default_missing_value("-")
+                            .help("set input as yaml, use `-` special value to use stdin"))
+                        .group(ArgGroup::new("yaml_input").args(["yaml"]).conflicts_with("key")),
                     Command::new("get").about("Get the region of a key").args([
                         Arg::new("key")
                             .help("leds to retrieve")
@@ -79,7 +90,9 @@ impl CommandTrait for MixedLayout {
                             .value_name("led_index")
                             .value_parser(parse_key_arg)
                             .action(ArgAction::Append),
-
+                        Arg::new("yaml")
+                            .long("yaml").short('y')
+                            .help("display output as yaml").action(ArgAction::SetTrue)
                     ]),
                 ])
             })
@@ -93,18 +106,10 @@ impl CommandTrait for MixedLayout {
         match args.subcommand() {
             Some(("get", args)) => {
                 let led_count = proto.get_led_count()?;
-                if let Some(err) =
-                    args.get_many::<RangeGeneric<u8>>("key")
-                        .unwrap()
-                        .find_map(|led| {
-                            if led.end() as usize >= led_count && led.is_upper_bounded() {
-                                Some(anyhow!("invalid led index: {led} (led_count={led_count})"))
-                            } else {
-                                None
-                            }
-                        })
-                {
-                    return Err(err);
+                for led in args.get_many::<RangeGeneric<u8>>("key").unwrap() {
+                    if led.end() as usize >= led_count && led.is_upper_bounded() {
+                        return Err(anyhow!("invalid led index: {led} (led_count={led_count})"));
+                    }
                 }
 
                 fn print_region(regions: &[u8]) {
@@ -120,56 +125,88 @@ impl CommandTrait for MixedLayout {
                     println!();
                 }
 
-                for key in args.get_many::<RangeGeneric<u8>>("key").unwrap() {
-                    if key
-                        .checked_len()
-                        .map(|len| (len as usize) < VKRgbMixedRegions::MAX_REQ_ITEMS)
-                        .unwrap_or(false)
+                for key_arg in args.get_many::<RangeGeneric<u8>>("key").unwrap() {
+                    let key = match key_arg.is_upper_bounded() {
+                        true => key_arg.clone(),
+                        false => RangeGeneric::from(key_arg.start()..led_count as u8),
+                    };
+                    if let Some(len) = key.checked_len()
+                        && len as usize <= VKRgbMixedRegions::MAX_REQ_ITEMS
                     {
-                        let len = (key.end() - key.start() + 1).min(led_count as u8 - key.start());
                         let part = VKRgbMixedRegions::load_part(&proto, key.start(), len)?;
-                        print_region(part.regions.as_slice());
+                        if args.get_flag("yaml") {
+                            println!(
+                                "{}: {}",
+                                yaml_serde::to_string(&key_arg.to_string())?.trim(),
+                                DisplayIter::new(&part.regions)
+                            );
+                        } else {
+                            print_region(part.regions.as_slice());
+                        }
                     } else {
                         let part = VKRgbMixedRegions::load(&proto)?;
                         let end = (key.end() as usize).min(led_count - 1);
-                        print_region(&part.regions[key.start() as usize..=end]);
-                    };
+                        if args.get_flag("yaml") {
+                            println!(
+                                "{}: {}",
+                                yaml_serde::to_string(&key_arg.to_string())?.trim(),
+                                DisplayIter::new(&part.regions[key.start() as usize..=end])
+                            );
+                        } else {
+                            print_region(&part.regions[key.start() as usize..=end]);
+                        }
+                    }
                 }
             }
             Some(("set", args)) => {
                 let region_count = proto.get_mixed_info()?.get_region_count();
                 let led_count = proto.get_led_count()?;
-                /* validate args */
-                if let Some(err) =
-                    args.get_many::<KeyRegionArg>("key")
-                        .unwrap()
-                        .find_map(|(led, region)| {
-                            if *region >= region_count {
-                                Some(anyhow!(
-                                    "invalid region: {region} (region_count={region_count})"
-                                ))
-                            } else if led.end() as usize >= led_count && led.is_upper_bounded() {
-                                Some(anyhow!("invalid led index: {led} (led_count={led_count})"))
-                            } else {
-                                None
-                            }
-                        })
-                {
-                    return Err(err);
-                }
 
-                for (key, region) in args.get_many::<KeyRegionArg>("key").unwrap() {
-                    let start = key.start() as usize;
-                    let len = key
-                        .checked_len()
-                        .map(|v| (v as usize).min(led_count - start))
-                        .unwrap_or(led_count - start);
-                    tracing::warn!("sending {} {}", key.start(), len);
-                    let region = VKRgbMixedRegions {
-                        start: key.start(),
-                        regions: vec![*region; len],
-                    };
-                    region.send(&proto)?;
+                if let Some(yaml) = args.get_one::<String>("yaml") {
+                    let effects: BTreeMap<String, Vec<u8>> = yaml_arg_parse(yaml.as_str())?;
+
+                    for (led, regions) in effects {
+                        let key = yaml_serde::from_str::<RangeGeneric<u8>>(led.as_str())
+                            .or_else(|_| led.parse::<u8>().map(|v| RangeGeneric::from(v..=v)))?;
+
+                        if key.is_upper_bounded() && key.end() as usize >= led_count {
+                            return Err(anyhow!(
+                                "invalid led index: {led} (led_count={led_count})"
+                            ));
+                        }
+
+                        VKRgbMixedRegions {
+                            start: key.start(),
+                            regions,
+                        }
+                        .send(&proto)?;
+                    }
+                } else {
+                    /* validate args */
+                    for (led, region) in args.get_many::<KeyRegionArg>("key").unwrap() {
+                        if *region >= region_count {
+                            return Err(anyhow!(
+                                "invalid region: {region} (region_count={region_count})"
+                            ));
+                        } else if led.end() as usize >= led_count && led.is_upper_bounded() {
+                            return Err(anyhow!(
+                                "invalid led index: {led} (led_count={led_count})"
+                            ));
+                        }
+                    }
+
+                    for (key, region) in args.get_many::<KeyRegionArg>("key").unwrap() {
+                        let start = key.start() as usize;
+                        let len = key
+                            .checked_len()
+                            .map(|v| (v as usize).min(led_count - start))
+                            .unwrap_or(led_count - start);
+                        let region = VKRgbMixedRegions {
+                            start: key.start(),
+                            regions: vec![*region; len],
+                        };
+                        region.send(&proto)?;
+                    }
                 }
             }
             _ => {

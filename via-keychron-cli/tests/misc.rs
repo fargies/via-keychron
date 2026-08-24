@@ -24,8 +24,6 @@ mod common;
 
 mod tests {
     mod misc {
-        use std::process::Command;
-
         use anyhow::Result;
         use serial_test::file_serial;
         use via_protocol_keychron::VKMiscFeatures;

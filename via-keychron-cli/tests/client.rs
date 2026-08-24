@@ -24,8 +24,6 @@ mod common;
 
 /* to eliminate this from coverage stats */
 mod tests {
-    use std::process::Command;
-
     use anyhow::Result;
     use serial_test::file_serial;
 

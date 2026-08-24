@@ -23,6 +23,9 @@
 mod range;
 pub(crate) use range::RangeGeneric;
 
+mod clap_ext;
+pub(crate) use clap_ext::yaml_arg_parse;
+
 pub(crate) enum DisplayAsDebug<'a, T> {
     Borrowed(&'a T),
     Owned(T),
