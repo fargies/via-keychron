@@ -23,7 +23,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Result, anyhow};
-use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command, value_parser};
+use clap::{Args, Subcommand};
 use colored::Colorize;
 use csscolorparser::Color;
 use hidapi::HidApi;
@@ -32,142 +32,115 @@ use via_protocol_keychron::{
 };
 
 use crate::{
-    check_feature,
-    command::CommandTrait,
-    find_keyboard, print_list,
-    utils::{RangeGeneric, yaml_arg_parse},
+    check_feature, find_keyboard, print_list,
+    utils::{RangeGeneric, yaml_arg_parse_stdin},
 };
 
 type RegionEffectArg = (u8, RangeGeneric<u8>);
 
-fn parse_region_effect_arg(value: &str) -> Result<RegionEffectArg, anyhow::Error> {
-    match value.split_once(':') {
-        Some((region, effect)) => Ok((
-            region.parse::<u8>()?,
-            yaml_serde::from_str::<RangeGeneric<u8>>(effect)
-                .or_else(|_| effect.parse::<u8>().map(|v| RangeGeneric::from(v..=v)))?,
-        )),
-        None => Err(anyhow::anyhow!("no \":\" delimeter found")),
-    }
+/// Mixed effects configuration
+#[derive(Args)]
+pub struct MixedEffect {
+    #[command(subcommand)]
+    command: Option<MixedEffectCommand>,
+
+    #[arg(from_global)]
+    device: Option<String>,
 }
 
-fn parse_color(value: &str) -> Result<VKHsv, anyhow::Error> {
-    let color = csscolorparser::parse(value)?;
-    Ok(VKHsv::from(color))
+#[derive(Subcommand)]
+enum MixedEffectCommand {
+    /// Show mixed effects configuration (default command)
+    #[command(visible_alias = "show")]
+    Info,
+    /// Get mixed effect info
+    Get {
+        /// Region and effect to get
+        ///
+        /// Ranges may be used for effect (ex: `0:..` to get all effects on region 0)
+        #[arg(value_name = "region:index", required = true)]
+        #[arg(value_parser = MixedEffect::parse_region_effect)]
+        reg_effect: Vec<RegionEffectArg>,
+
+        /// Display output as yaml
+        #[arg(long = "yaml", short = 'y')]
+        yaml: bool,
+    },
+    /// Set effects for a region (resets values)
+    Set {
+        /// Region and effect to set
+        ///
+        /// Ranges may be used for effect (ex: `0:..` to set all effects on region 0)
+        #[arg(value_name = "region:index", required = true)]
+        #[arg(value_parser = MixedEffect::parse_region_effect)]
+        reg_effect: Vec<RegionEffectArg>,
+
+        /// Effect to set
+        #[arg(long = "effect", short = 'e', visible_alias = "effect-number")]
+        effect: Option<u8>,
+
+        /// Color to set
+        #[arg(long = "color", short = 'c')]
+        #[arg(value_parser = crate::rgb::parse_color)]
+        color: Option<VKHsv>,
+
+        /// Effect speed to set
+        #[arg(long = "speed", short = 's')]
+        speed: Option<u8>,
+
+        /// Effect duration to set
+        #[arg(long = "time", short = 't', visible_alias = "duration")]
+        time: Option<u32>,
+
+        #[arg(long = "yaml", short = 'y', default_missing_value = "-", num_args = 0..=1)]
+        #[arg(group = "yaml_input")]
+        #[arg(conflicts_with_all = ["reg_effect", "effect", "color", "speed", "time"])]
+        /// Set input as yaml
+        ///
+        /// Use `-` special value to use stdin
+        yaml: Option<String>,
+    },
+    /// Update effects for a region (preserve values)
+    Update {
+        /// Region and effect to update
+        ///
+        /// Ranges may be used for effect (ex: `0:..` to set all effects on region 0)
+        #[arg(value_name = "region:index", required = true)]
+        #[arg(value_parser = MixedEffect::parse_region_effect)]
+        reg_effect: Vec<RegionEffectArg>,
+
+        /// Effect to set
+        #[arg(long = "effect", short = 'e', visible_alias = "effect-number")]
+        effect: Option<u8>,
+
+        /// Color to set
+        #[arg(long = "color", short = 'c')]
+        #[arg(value_parser = crate::rgb::parse_color)]
+        color: Option<VKHsv>,
+
+        /// Effect speed to set
+        #[arg(long = "speed", short = 's')]
+        speed: Option<u8>,
+
+        /// Effect duration to set
+        #[arg(long = "time", short = 't', visible_alias = "duration")]
+        time: Option<u32>,
+    },
 }
 
-fn update_effect(effect: &mut VKRgbMixedEffect, args: &ArgMatches) {
-    if let Some(index) = args.get_one::<u8>("effect") {
-        effect.effect = *index;
-    }
-    if let Some(color) = args.get_one::<VKHsv>("color") {
-        effect.hue = color.hue;
-        effect.saturation = color.saturation;
-    }
-    if let Some(speed) = args.get_one::<u8>("speed") {
-        effect.speed = *speed;
-    }
-    if let Some(time) = args.get_one::<u32>("time") {
-        effect.time = *time;
-    }
-}
-
-fn prepare_region_effect(
-    args: &RegionEffectArg,
-    region_count: u8,
-    effect_count: u8,
-) -> Result<RegionEffectArg> {
-    let (region, effect_range) = args;
-    if *region >= region_count {
-        return Err(anyhow!(
-            "invalid region: {region} (region_count={region_count})"
-        ));
-    }
-
-    let effect_range = match effect_range.is_upper_bounded() {
-        true if effect_range.end() >= effect_count => {
-            return Err(anyhow!(
-                "invalid effect index: {effect_range} (effect_per_region={effect_count})"
-            ));
-        }
-        true => effect_range.clone(),
-        false => RangeGeneric::from(effect_range.start()..effect_count),
-    };
-    Ok((*region, effect_range))
-}
-
-#[derive(Default)]
-pub(super) struct MixedEffect {}
-
-impl CommandTrait for MixedEffect {
-    fn name(&self) -> &'static str {
-        "effect"
-    }
-
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .visible_alias("effect-list")
-            .about("Mixed effects configuration")
-            .defer(|cmd| {
-                let args = [
-                    Arg::new("reg_effect")
-                        .long_help("region and effect to set, ranges may be used for effect (ex: `0:..` to set all effects on region 0)")
-                        .required(true)
-                        .value_name("region:index")
-                        .help("region and effect to set")
-                        .value_parser(parse_region_effect_arg),
-                    Arg::new("effect")
-                        .long("effect").short('e')
-                        .visible_alias("effect-number")
-                        .help("effect to set").value_parser(value_parser!(u8)),
-                    Arg::new("color")
-                        .long("color").short('c')
-                        .help("set effect color").value_parser(parse_color),
-                    Arg::new("speed")
-                        .long("speed").short('s')
-                        .help("effect speed to set").value_parser(value_parser!(u8)),
-                    Arg::new("time")
-                        .long("time").short('t').visible_alias("duration")
-                        .help("effect duration time to set").value_parser(value_parser!(u32)),
-                ];
-                cmd.subcommands([
-                    Command::new("info")
-                        .visible_alias("show")
-                        .about("Show mixed effects configuration (default command)"),
-                    Command::new("get").about("Get mixed effect info")
-                        .args([Arg::new("reg_effect").long_help("region and effect to get, ranges may be used for effect (ex: `0:..` to get all effects on region 0)")
-                        .required(true)
-                        .num_args(1..)
-                        .value_name("region:index")
-                        .help("region and effect to get")
-                        .value_parser(parse_region_effect_arg),
-                        Arg::new("yaml").long("yaml").short('y').help("display output as yaml").action(ArgAction::SetTrue)]),
-                    Command::new("set")
-                        .about("Set effects for a region (resets values)")
-                        .args(args.iter())
-                        .arg( Arg::new("yaml").long("yaml").short('y')
-                            .num_args(0..=1).default_missing_value("-")
-                            .help("set input as yaml, use `-` special value to use stdin"))
-                        .group(ArgGroup::new("yaml_input").args(["yaml"]).conflicts_with_all(["reg_effect", "effect", "color", "speed", "time"])),
-                    Command::new("update")
-                        .about("Update effects for a region")
-                        .args(args.iter())
-                ])
-            })
-    }
-
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
+impl MixedEffect {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
 
-        match args.subcommand() {
-            Some(("get", args)) => {
+        match &self.command {
+            Some(MixedEffectCommand::Get { reg_effect, yaml }) => {
                 let info = proto.get_mixed_info()?;
                 let region_count = info.get_region_count();
                 let effects_per_region = info.get_effects_per_region();
 
-                let mut map = match args.get_flag("yaml") {
+                let mut map = match yaml {
                     true => Some(yaml_serde::value::Mapping::new()),
                     false => None,
                 };
@@ -189,9 +162,9 @@ impl CommandTrait for MixedEffect {
                     println!();
                 }
 
-                for reg_effect in args.get_many("reg_effect").unwrap() {
+                for reg_effect in reg_effect {
                     let (region, effect_range) =
-                        prepare_region_effect(reg_effect, region_count, effects_per_region)?;
+                        Self::prepare_region_effect(reg_effect, region_count, effects_per_region)?;
 
                     let region_str = region.to_string();
                     for (idx, effect) in proto.get_mixed_effects(region)?.effects
@@ -240,11 +213,18 @@ impl CommandTrait for MixedEffect {
                     println!("{}", yaml_serde::to_string(&value)?);
                 }
             }
-            Some(("set", args)) => {
+            Some(MixedEffectCommand::Set {
+                reg_effect,
+                effect: effect_num,
+                color,
+                speed,
+                time,
+                yaml,
+            }) => {
                 let info = proto.get_mixed_info()?;
-                if let Some(yaml) = args.get_one::<String>("yaml") {
+                if let Some(yaml) = yaml {
                     let effects: HashMap<String, HashMap<String, VKRgbMixedEffect>> =
-                        yaml_arg_parse(yaml.as_str())?;
+                        yaml_arg_parse_stdin(yaml.as_str())?;
 
                     for (region, effects) in effects.iter() {
                         let region = region.parse::<u8>()?;
@@ -259,46 +239,80 @@ impl CommandTrait for MixedEffect {
                         }
                     }
                 } else {
-                    let (region, effect_range) = prepare_region_effect(
-                        args.get_one::<RegionEffectArg>("reg_effect").unwrap(),
+                    for reg_effect in reg_effect {
+                        let (region, effect_range) = Self::prepare_region_effect(
+                            reg_effect,
+                            info.get_region_count(),
+                            info.get_effects_per_region(),
+                        )?;
+
+                        let mut effect = VKRgbMixedEffect::default();
+                        if let Some(index) = effect_num {
+                            effect.effect = *index;
+                        }
+                        if let Some(color) = color {
+                            effect.hue = color.hue;
+                            effect.saturation = color.saturation;
+                        }
+                        if let Some(speed) = speed {
+                            effect.speed = *speed;
+                        }
+                        if let Some(time) = time {
+                            effect.time = *time;
+                        }
+
+                        VKRgbMixedEffectList {
+                            region,
+                            start: effect_range.start(),
+                            effects: vec![effect; effect_range.checked_len().unwrap() as usize],
+                        }
+                        .send(&proto)?;
+                    }
+                }
+            }
+            Some(MixedEffectCommand::Update {
+                reg_effect,
+                effect: effect_num,
+                color,
+                speed,
+                time,
+            }) => {
+                let info = proto.get_mixed_info()?;
+                for reg_effect in reg_effect {
+                    let (region, effect_range) = Self::prepare_region_effect(
+                        reg_effect,
                         info.get_region_count(),
                         info.get_effects_per_region(),
                     )?;
+                    let mut effect_range = effect_range.iter();
 
-                    let mut effect = VKRgbMixedEffect::default();
-                    update_effect(&mut effect, args);
-
-                    VKRgbMixedEffectList {
-                        region,
-                        start: effect_range.start(),
-                        effects: vec![effect; effect_range.checked_len().unwrap() as usize],
-                    }
-                    .send(&proto)?;
-                }
-            }
-            Some(("update", args)) => {
-                let info = proto.get_mixed_info()?;
-                let (region, effect_range) = prepare_region_effect(
-                    args.get_one::<RegionEffectArg>("reg_effect").unwrap(),
-                    info.get_region_count(),
-                    info.get_effects_per_region(),
-                )?;
-                let mut effect_range = effect_range.iter();
-
-                while let Some(start) = effect_range.next() {
-                    let mut count = 1;
-                    for _ in 1..VKRgbMixedEffectList::MAX_REQ_ITEMS {
-                        match effect_range.next() {
-                            Some(_) => count += 1,
-                            None => break,
+                    while let Some(start) = effect_range.next() {
+                        let mut count = 1;
+                        for _ in 1..VKRgbMixedEffectList::MAX_REQ_ITEMS {
+                            match effect_range.next() {
+                                Some(_) => count += 1,
+                                None => break,
+                            }
                         }
+                        let mut part =
+                            VKRgbMixedEffectList::load_part(&proto, region, start, count as u8)?;
+                        for effect in part.effects.iter_mut() {
+                            if let Some(index) = effect_num {
+                                effect.effect = *index;
+                            }
+                            if let Some(color) = color {
+                                effect.hue = color.hue;
+                                effect.saturation = color.saturation;
+                            }
+                            if let Some(speed) = speed {
+                                effect.speed = *speed;
+                            }
+                            if let Some(time) = time {
+                                effect.time = *time;
+                            }
+                        }
+                        part.send(&proto)?;
                     }
-                    let mut part =
-                        VKRgbMixedEffectList::load_part(&proto, region, start, count as u8)?;
-                    for effect in part.effects.iter_mut() {
-                        update_effect(effect, args);
-                    }
-                    part.send(&proto)?;
                 }
             }
             _ => {
@@ -334,5 +348,40 @@ impl CommandTrait for MixedEffect {
             }
         }
         Ok(())
+    }
+
+    fn parse_region_effect(value: &str) -> Result<RegionEffectArg> {
+        match value.split_once(':') {
+            Some((region, effect)) => Ok((
+                region.parse::<u8>()?,
+                yaml_serde::from_str::<RangeGeneric<u8>>(effect)
+                    .or_else(|_| effect.parse::<u8>().map(|v| RangeGeneric::from(v..=v)))?,
+            )),
+            None => Err(anyhow::anyhow!("no \":\" delimeter found")),
+        }
+    }
+
+    fn prepare_region_effect(
+        args: &RegionEffectArg,
+        region_count: u8,
+        effect_count: u8,
+    ) -> Result<RegionEffectArg> {
+        let (region, effect_range) = args;
+        if *region >= region_count {
+            return Err(anyhow!(
+                "invalid region: {region} (region_count={region_count})"
+            ));
+        }
+
+        let effect_range = match effect_range.is_upper_bounded() {
+            true if effect_range.end() >= effect_count => {
+                return Err(anyhow!(
+                    "invalid effect index: {effect_range} (effect_per_region={effect_count})"
+                ));
+            }
+            true => effect_range.clone(),
+            false => RangeGeneric::from(effect_range.start()..effect_count),
+        };
+        Ok((*region, effect_range))
     }
 }

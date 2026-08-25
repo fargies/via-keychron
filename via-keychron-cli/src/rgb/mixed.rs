@@ -20,68 +20,51 @@
 ** Author: Sylvain Fargier <fargier.sylvain@gmail.com>
 */
 
-use std::sync::LazyLock;
-
 use anyhow::Result;
-use clap::{ArgMatches, Command};
+use clap::{Args, Subcommand};
 use colored::Colorize;
 use hidapi::HidApi;
 use via_protocol_keychron::{VKFeatures, VKRgbTrait, ViaKeychronProtocol};
 
-use crate::{
-    check_feature,
-    command::{BoxedCommandTrait, CommandRegistry, CommandTrait},
-    find_keyboard, print_list,
-};
+use crate::{check_feature, find_keyboard, print_list};
 
-mod layout;
 mod effect;
+mod layout;
 
-static REGISTRY: LazyLock<CommandRegistry> = LazyLock::new(|| {
-    CommandRegistry::from([
-        MixedInfo::boxed(),
-        layout::MixedLayout::boxed(),
-        effect::MixedEffect::boxed(),
-    ])
-});
+#[derive(Subcommand)]
+enum MixedModeCommand {
+    Info(MixedInfo),
+    Layout(layout::MixedLayout),
+    Effect(effect::MixedEffect),
+}
 
-#[derive(Default)]
-pub(super) struct Mixed {}
+/// Mixed RGB mode
+#[derive(Args)]
+pub struct MixedMode {
+    #[command(subcommand)]
+    command: MixedModeCommand,
+}
 
-impl CommandTrait for Mixed {
-    fn name(&self) -> &'static str {
-        "mixed"
-    }
-
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .about("Mixed RGB mode")
-            .subcommand_required(true)
-            .defer(|cmd| REGISTRY.register(cmd))
-    }
-
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        if let Some((cmd, args)) = args.subcommand() {
-            return REGISTRY.dispatch(hid, cmd, args).and(Ok(()));
+impl MixedMode {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        match &self.command {
+            MixedModeCommand::Info(info) => info.execute(hid),
+            MixedModeCommand::Layout(layout) => layout.execute(hid),
+            MixedModeCommand::Effect(effect) => effect.execute(hid),
         }
-        Ok(())
     }
 }
 
-#[derive(Default)]
-struct MixedInfo {}
+/// Mixed mode information
+#[derive(Args)]
+struct MixedInfo {
+    #[arg(from_global)]
+    device: Option<String>,
+}
 
-impl CommandTrait for MixedInfo {
-    fn name(&self) -> &'static str {
-        "info"
-    }
-
-    fn command(&self) -> Command {
-        Command::new(self.name()).about("Mixed mode information")
-    }
-
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
+impl MixedInfo {
+    fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
 

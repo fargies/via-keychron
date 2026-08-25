@@ -23,109 +23,79 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Result, anyhow};
-use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
+use clap::{Args, Subcommand};
 use colored::{Color, Colorize};
 use hidapi::HidApi;
 use via_protocol_keychron::{VKFeatures, VKRgbMixedRegions, VKRgbTrait, ViaKeychronProtocol};
 
 use crate::{
-    check_feature,
-    command::CommandTrait,
-    find_keyboard,
-    utils::{DisplayIter, RangeGeneric, yaml_arg_parse},
+    check_feature, find_keyboard,
+    utils::{DisplayIter, RangeGeneric, yaml_arg_parse_stdin},
 };
 
 type KeyRegionArg = (RangeGeneric<u8>, u8);
 
-fn parse_key_region_arg(value: &str) -> Result<KeyRegionArg, anyhow::Error> {
-    match value.split_once(':') {
-        Some((led_index, region)) => Ok((
-            yaml_serde::from_str::<RangeGeneric<u8>>(led_index)
-                .or_else(|_| led_index.parse::<u8>().map(|v| RangeGeneric::from(v..=v)))?,
-            region.parse::<u8>()?,
-        )),
-        None => Err(anyhow::anyhow!("no \":\" delimeter found")),
-    }
+#[derive(Subcommand, Default)]
+enum MixedLayoutCommand {
+    /// Show mixed regions layout (default command)
+    #[default]
+    #[command(alias = "show")]
+    Info,
+    /// Set a key in a region
+    Set {
+        /// Leds to assign to regions
+        ///
+        /// Ranges may be used for led_index (ex: ..20:1 or 5..=8:1)
+        #[arg(value_parser = MixedLayout::parse_key_region, value_name = "led_index:region")]
+        key: Vec<KeyRegionArg>,
+
+        #[arg(long = "yaml", short = 'y', default_missing_value = "-", num_args = 0..=1)]
+        #[arg(group = "yaml_input", conflicts_with = "key")]
+        /// Set input as yaml
+        ///
+        /// Use `-` special value to use stdin
+        yaml: Option<String>,
+    },
+    /// Get the region of a key
+    Get {
+        /// Leds to retrieve
+        ///
+        /// Ranges may be used (ex: ..20 or 5..=8)
+        #[arg(value_parser = MixedLayout::parse_key, value_name = "led_index")]
+        key: Vec<RangeGeneric<u8>>,
+
+        /// Display output as yaml
+        #[arg(long = "yaml", short = 'y')]
+        yaml: bool,
+    },
 }
 
-fn parse_key_arg(value: &str) -> Result<RangeGeneric<u8>, anyhow::Error> {
-    Ok(yaml_serde::from_str::<RangeGeneric<u8>>(value)
-        .or_else(|_| value.parse::<u8>().map(|v| RangeGeneric::from(v..=v)))?)
+/// Mixed regions layout configuration
+#[derive(Args)]
+pub struct MixedLayout {
+    #[command(subcommand)]
+    command: Option<MixedLayoutCommand>,
+
+    #[arg(from_global)]
+    device: Option<String>,
 }
 
-#[derive(Default)]
-pub(super) struct MixedLayout {}
-
-impl CommandTrait for MixedLayout {
-    fn name(&self) -> &'static str {
-        "layout"
-    }
-
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .about("Mixed regions layout configuration")
-            .defer(|cmd| {
-                cmd.subcommands([
-                    Command::new("info")
-                        .visible_alias("show")
-                        .about("Show mixed regions layout (default command)"),
-                    Command::new("set")
-                        .about("Set a key in a region")
-                        .args([Arg::new("key")
-                            .help("leds to assign to regions")
-                            .long_help("leds to assign to regions, ranges may be used for led_index (ex: ..20:1 or 5..=8:1")
-                            .required(true)
-                            .value_name("led_index:region")
-                            .value_parser(parse_key_region_arg)
-                            .action(ArgAction::Append)])
-                        .arg( Arg::new("yaml").long("yaml").short('y')
-                            .num_args(0..=1).default_missing_value("-")
-                            .help("set input as yaml, use `-` special value to use stdin"))
-                        .group(ArgGroup::new("yaml_input").args(["yaml"]).conflicts_with("key")),
-                    Command::new("get").about("Get the region of a key").args([
-                        Arg::new("key")
-                            .help("leds to retrieve")
-                            .long_help("leds to retrieve, ranges may be used (ex: ..20 or 5..=8")
-                            .required(true)
-                            .value_name("led_index")
-                            .value_parser(parse_key_arg)
-                            .action(ArgAction::Append),
-                        Arg::new("yaml")
-                            .long("yaml").short('y')
-                            .help("display output as yaml").action(ArgAction::SetTrue)
-                    ]),
-                ])
-            })
-    }
-
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
+impl MixedLayout {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
 
-        match args.subcommand() {
-            Some(("get", args)) => {
+        match &self.command {
+            Some(MixedLayoutCommand::Get { key, yaml }) => {
                 let led_count = proto.get_led_count()?;
-                for led in args.get_many::<RangeGeneric<u8>>("key").unwrap() {
+                for led in key {
                     if led.end() as usize >= led_count && led.is_upper_bounded() {
                         return Err(anyhow!("invalid led index: {led} (led_count={led_count})"));
                     }
                 }
 
-                fn print_region(regions: &[u8]) {
-                    let mut first = true;
-                    for region in regions {
-                        if first {
-                            print!("{region}");
-                            first = false;
-                        } else {
-                            print!(" {region}");
-                        }
-                    }
-                    println!();
-                }
-
-                for key_arg in args.get_many::<RangeGeneric<u8>>("key").unwrap() {
+                for key_arg in key {
                     let key = match key_arg.is_upper_bounded() {
                         true => key_arg.clone(),
                         false => RangeGeneric::from(key_arg.start()..led_count as u8),
@@ -134,40 +104,39 @@ impl CommandTrait for MixedLayout {
                         && len as usize <= VKRgbMixedRegions::MAX_REQ_ITEMS
                     {
                         let part = VKRgbMixedRegions::load_part(&proto, key.start(), len)?;
-                        if args.get_flag("yaml") {
+                        if *yaml {
                             println!(
                                 "{}: {}",
                                 yaml_serde::to_string(&key_arg.to_string())?.trim(),
                                 DisplayIter::new(&part.regions)
                             );
                         } else {
-                            print_region(part.regions.as_slice());
+                            Self::print_region(part.regions.as_slice());
                         }
                     } else {
                         let part = VKRgbMixedRegions::load(&proto)?;
                         let end = (key.end() as usize).min(led_count - 1);
-                        if args.get_flag("yaml") {
+                        if *yaml {
                             println!(
                                 "{}: {}",
                                 yaml_serde::to_string(&key_arg.to_string())?.trim(),
                                 DisplayIter::new(&part.regions[key.start() as usize..=end])
                             );
                         } else {
-                            print_region(&part.regions[key.start() as usize..=end]);
+                            Self::print_region(&part.regions[key.start() as usize..=end]);
                         }
                     }
                 }
             }
-            Some(("set", args)) => {
+            Some(MixedLayoutCommand::Set { key, yaml }) => {
                 let region_count = proto.get_mixed_info()?.get_region_count();
                 let led_count = proto.get_led_count()?;
 
-                if let Some(yaml) = args.get_one::<String>("yaml") {
-                    let effects: BTreeMap<String, Vec<u8>> = yaml_arg_parse(yaml.as_str())?;
+                if let Some(yaml) = yaml {
+                    let effects: BTreeMap<String, Vec<u8>> = yaml_arg_parse_stdin(yaml.as_str())?;
 
                     for (led, regions) in effects {
-                        let key = yaml_serde::from_str::<RangeGeneric<u8>>(led.as_str())
-                            .or_else(|_| led.parse::<u8>().map(|v| RangeGeneric::from(v..=v)))?;
+                        let key = Self::parse_key(led.as_str())?;
 
                         if key.is_upper_bounded() && key.end() as usize >= led_count {
                             return Err(anyhow!(
@@ -183,7 +152,7 @@ impl CommandTrait for MixedLayout {
                     }
                 } else {
                     /* validate args */
-                    for (led, region) in args.get_many::<KeyRegionArg>("key").unwrap() {
+                    for (led, region) in key {
                         if *region >= region_count {
                             return Err(anyhow!(
                                 "invalid region: {region} (region_count={region_count})"
@@ -195,7 +164,7 @@ impl CommandTrait for MixedLayout {
                         }
                     }
 
-                    for (key, region) in args.get_many::<KeyRegionArg>("key").unwrap() {
+                    for (key, region) in key {
                         let start = key.start() as usize;
                         let len = key
                             .checked_len()
@@ -239,5 +208,34 @@ impl CommandTrait for MixedLayout {
             }
         }
         Ok(())
+    }
+
+    pub fn parse_key(value: &str) -> Result<RangeGeneric<u8>> {
+        Ok(yaml_serde::from_str::<RangeGeneric<u8>>(value)
+            .or_else(|_| value.parse::<u8>().map(|v| RangeGeneric::from(v..=v)))?)
+    }
+
+    pub fn parse_key_region(value: &str) -> Result<KeyRegionArg> {
+        match value.split_once(':') {
+            Some((led_index, region)) => Ok((
+                yaml_serde::from_str::<RangeGeneric<u8>>(led_index)
+                    .or_else(|_| led_index.parse::<u8>().map(|v| RangeGeneric::from(v..=v)))?,
+                region.parse::<u8>()?,
+            )),
+            None => Err(anyhow::anyhow!("no \":\" delimeter found")),
+        }
+    }
+
+    fn print_region(regions: &[u8]) {
+        let mut first = true;
+        for region in regions {
+            if first {
+                print!("{region}");
+                first = false;
+            } else {
+                print!(" {region}");
+            }
+        }
+        println!();
     }
 }

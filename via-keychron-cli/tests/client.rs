@@ -27,7 +27,7 @@ mod tests {
     use anyhow::Result;
     use serial_test::file_serial;
 
-    use crate::common::{DEVICE_RE, vk_command, get_keyboard};
+    use crate::common::{DEVICE_RE, get_keyboard, vk_command};
 
     #[test]
     #[file_serial(device)]
@@ -61,13 +61,14 @@ mod tests {
         let ret = vk_command()
             .args(["info", "--device", kbd.as_str()])
             .output()?;
+        let (out, err) = (str::from_utf8(&ret.stdout)?, str::from_utf8(&ret.stderr)?);
+        tracing::trace!(out, err);
         assert!(ret.status.success(), "failed to get device info");
-        let output = str::from_utf8(&ret.stdout)?;
 
         for text in ["Device Info", "Serial Number"] {
             assert!(
-                output.contains(text),
-                "invalid output, {text:?} not found in {output:?}"
+                out.contains(text),
+                "invalid output, {text:?} not found in {out:?}"
             );
         }
         Ok(())

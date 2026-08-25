@@ -21,27 +21,23 @@
 */
 
 use anyhow::Result;
-use clap::{ArgMatches, Command};
+use clap::Args;
 use colored::Colorize;
 use hidapi::HidApi;
 use via_protocol_keychron::{VKFeatures, VKRgbTrait, ViaKeychronProtocol};
 
-use crate::{check_feature, command::CommandTrait, find_keyboard};
+use crate::{check_feature, find_keyboard};
 
-#[derive(Default)]
-pub(super) struct Layout {}
+/// Display the keyboard led layout
+#[derive(Args)]
+pub struct Layout {
+    #[arg(from_global)]
+    device: Option<String>,
+}
 
-impl CommandTrait for Layout {
-    fn name(&self) -> &'static str {
-        "layout"
-    }
-
-    fn command(&self) -> Command {
-        Command::new("layout").about("Display the keyboard led layout")
-    }
-
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
+impl Layout {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
 

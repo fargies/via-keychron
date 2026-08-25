@@ -20,10 +20,8 @@
 ** Author: Sylvain Fargier <fargier.sylvain@gmail.com>
 */
 
-use std::sync::LazyLock;
-
 use anyhow::{Result, anyhow};
-use clap::{Arg, ArgAction, ArgMatches, Command, arg, value_parser};
+use clap::{Args, Subcommand};
 use colored::Colorize;
 use hidapi::HidApi;
 use via_protocol_keychron::{
@@ -32,22 +30,9 @@ use via_protocol_keychron::{
 };
 
 use crate::{
-    command::{BoxedCommandTrait, CommandRegistry, CommandTrait},
     find_keyboard, print_list,
-    utils::DisplayIter,
+    utils::{DisplayIter, yaml_arg_parse},
 };
-
-static REGISTRY: LazyLock<CommandRegistry> = LazyLock::new(|| {
-    CommandRegistry::from([
-        Debounce::boxed(),
-        DfuInfo::boxed(),
-        Language::boxed(),
-        Nkro::boxed(),
-        ReportRate::boxed(),
-        SnapClick::boxed(),
-        WirelessLpm::boxed(),
-    ])
-});
 
 pub fn check_feature(proto: &ViaKeychronProtocol, feature: VKMiscFeatures) -> Result<()> {
     if !proto.get_misc_info()?.features.contains(feature) {
@@ -57,80 +42,75 @@ pub fn check_feature(proto: &ViaKeychronProtocol, feature: VKMiscFeatures) -> Re
     }
 }
 
-pub(super) const MISC: Misc = Misc {};
-pub(super) struct Misc {}
+#[derive(Subcommand)]
+enum MiscCommand {
+    Debounce(Debounce),
+    DfuInfo(DfuInfo),
+    Language(Language),
+    Nkro(Nkro),
+    ReportRate(ReportRate),
+    SnapClick(SnapClick),
+    WirelessLpm(WirelessLpm),
+}
 
-impl CommandTrait for Misc {
-    fn name(&self) -> &'static str {
-        "misc"
-    }
+/// Misc related operations
+#[derive(Args)]
+pub struct Misc {
+    /// Keyboard device
+    #[arg(global = true, long = "device", short = 'd')]
+    device: Option<String>,
 
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .about("Misc related operations")
-            .subcommand_required(true)
-            .arg(arg!(-d --device <DEVICE> "keyboard device").global(true))
-            .defer(|cmd| REGISTRY.register(cmd))
-    }
+    #[command(subcommand)]
+    command: MiscCommand,
+}
 
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        if let Some((cmd, args)) = args.subcommand() {
-            REGISTRY.dispatch(hid, cmd, args)?;
+impl Misc {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        match &self.command {
+            MiscCommand::Debounce(d) => d.execute(hid),
+            MiscCommand::DfuInfo(d) => d.execute(hid),
+            MiscCommand::Language(d) => d.execute(hid),
+            MiscCommand::Nkro(d) => d.execute(hid),
+            MiscCommand::ReportRate(d) => d.execute(hid),
+            MiscCommand::SnapClick(d) => d.execute(hid),
+            MiscCommand::WirelessLpm(d) => d.execute(hid),
         }
-        Ok(())
     }
 }
 
-#[derive(Default)]
-struct Debounce {}
+/// Debounce related configuration
+#[derive(Args)]
+struct Debounce {
+    /// Debounce type to set
+    #[arg(name = "type", long = "type")]
+    #[arg(long_help = Self::help_debounce())]
+    #[arg(value_parser = yaml_arg_parse::<VKDebounceType>)]
+    r#type: Option<VKDebounceType>,
 
-impl CommandTrait for Debounce {
-    fn name(&self) -> &'static str {
-        "debounce"
-    }
+    /// Debounce delay to set
+    #[arg(long = "time")]
+    time: Option<u8>,
 
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .about("Debounce related configuration")
-            .defer(|cmd| {
-                cmd.args([
-                    Arg::new("type")
-                        .long("type")
-                        .required(false)
-                        .help("debounce type to set")
-                        .long_help(format!(
-                            "debounce type to set: {}",
-                            DisplayIter::new(VKDebounceType::iter().map(|v| {
-                                yaml_serde::to_string(&v)
-                                    .unwrap_or_else(|_| "?".into())
-                                    .trim()
-                                    .to_string()
-                            }))
-                        )),
-                    Arg::new("time")
-                        .long("time")
-                        .required(false)
-                        .help("debounce delay to set")
-                        .long_help("debounce delay to set: [0-255]"),
-                ])
-            })
-    }
+    #[arg(from_global)]
+    device: Option<String>,
+}
 
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
+impl Debounce {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKMiscFeatures::DEBOUNCE)?;
 
         let mut debounce = proto.get_debounce()?;
         let mut send = false;
 
-        if let Some(arg) = args.get_one::<String>("type") {
-            debounce.set_type(yaml_serde::from_str(arg.as_str())?);
+        if let Some(arg) = self.r#type {
+            debounce.set_type(arg);
             send = true;
         }
 
-        if let Some(arg) = args.get_one::<String>("time") {
-            debounce.set_time(yaml_serde::from_str(arg.as_str())?);
+        if let Some(arg) = self.time {
+            debounce.set_time(arg);
             send = true;
         }
 
@@ -148,22 +128,30 @@ impl CommandTrait for Debounce {
 
         Ok(())
     }
+
+    fn help_debounce() -> String {
+        format!(
+            "debounce type to set: {}",
+            DisplayIter::new(VKDebounceType::iter().map(|v| {
+                yaml_serde::to_string(&v)
+                    .unwrap_or_else(|_| "?".into())
+                    .trim()
+                    .to_string()
+            }))
+        )
+    }
 }
 
-#[derive(Default)]
-struct DfuInfo {}
+/// Low-level micro-controller information
+#[derive(Args)]
+struct DfuInfo {
+    #[arg(from_global)]
+    device: Option<String>,
+}
 
-impl CommandTrait for DfuInfo {
-    fn name(&self) -> &'static str {
-        "dfu-info"
-    }
-
-    fn command(&self) -> Command {
-        Command::new(self.name()).about("Low-level micro-controller information")
-    }
-
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
+impl DfuInfo {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKMiscFeatures::DFU_INFO)?;
 
@@ -177,91 +165,72 @@ impl CommandTrait for DfuInfo {
     }
 }
 
-#[derive(Default)]
-struct Language {}
+/// Language setting information
+#[derive(Args)]
+struct Language {
+    /// Language to set
+    #[arg(long = "language", short = 'l', visible_alias = "lang")]
+    #[arg(long_help = Self::help_lang())]
+    #[arg(value_parser = yaml_arg_parse::<VKLanguageLayout>)]
+    language: Option<VKLanguageLayout>,
 
-impl CommandTrait for Language {
-    fn name(&self) -> &'static str {
-        "language"
-    }
+    #[arg(from_global)]
+    device: Option<String>,
+}
 
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .about("Language layout configuration")
-            .defer(|cmd| {
-                cmd.args([Arg::new("language")
-                    .long("language")
-                    .visible_alias("lang")
-                    .required(false)
-                    .help("language to set")
-                    .long_help(format!(
-                        "language type to set: {}",
-                        DisplayIter::new(VKLanguageLayout::iter().map(|v| {
-                            yaml_serde::to_string(&v)
-                                .unwrap_or_else(|_| "?".into())
-                                .trim()
-                                .to_string()
-                        }))
-                    ))])
-            })
-    }
-
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
+impl Language {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKMiscFeatures::LANGUAGE)?;
 
-        if let Some(arg) = args.get_one::<String>("language") {
-            proto.set_language(&yaml_serde::from_str(arg.as_str())?)?;
+        if let Some(ref arg) = self.language {
+            proto.set_language(arg)?;
         }
         let value = proto.get_language()?;
         print_list!(("Language", yaml_serde::to_string(&value)?.trim()));
         Ok(())
     }
+
+    fn help_lang() -> String {
+        format!(
+            "language type to set: {}",
+            DisplayIter::new(VKLanguageLayout::iter().map(|v| {
+                yaml_serde::to_string(&v)
+                    .unwrap_or_else(|_| "?".into())
+                    .trim()
+                    .to_string()
+            }))
+        )
+    }
 }
 
-#[derive(Default)]
-struct Nkro {}
+/// N-Key Rollover (NKRO) configuration
+#[derive(Args)]
+struct Nkro {
+    /// Enable/disable NKRO feature
+    #[arg(long = "enable", visible_alias = "enabled")]
+    #[arg(default_missing_value = "true", num_args = 0..=1)]
+    enable: Option<bool>,
 
-impl CommandTrait for Nkro {
-    fn name(&self) -> &'static str {
-        "nkro"
-    }
+    /// Disable NKRO feature
+    #[arg(long = "disable", conflicts_with = "enable")]
+    disable: bool,
 
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .about("N-Key Rollover (NKRO) configuration")
-            .defer(|cmd| {
-                cmd.args([
-                    Arg::new("enable")
-                        .long("enable")
-                        .visible_alias("enabled")
-                        .num_args(0..=1)
-                        .default_missing_value("true")
-                        .value_parser(value_parser!(bool))
-                        .help("enable NKRO feature"),
-                    Arg::new("disable")
-                        .long("disable")
-                        .action(ArgAction::SetTrue)
-                        .help("disable NKRO feature")
-                        .conflicts_with("enable"),
-                ])
-            })
-    }
+    #[arg(from_global)]
+    device: Option<String>,
+}
 
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
+impl Nkro {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKMiscFeatures::NKRO)?;
 
-        if let Some(arg) =
-            args.get_one::<bool>("enable")
-                .copied()
-                .or_else(|| match args.get_flag("disable") {
-                    true => Some(false),
-                    false => None,
-                })
-        {
+        if let Some(arg) = self.enable.or(match self.disable {
+            true => Some(false),
+            false => None,
+        }) {
             let mut nkro = proto.get_nkro()?;
             if !nkro.is_available() {
                 return Err(anyhow!(
@@ -282,34 +251,27 @@ impl CommandTrait for Nkro {
     }
 }
 
-#[derive(Default)]
-struct ReportRate {}
+/// Report-rate configuration
+#[derive(Args)]
+struct ReportRate {
+    /// Divider to set
+    #[arg(long = "div")]
+    div: Option<u8>,
 
-impl CommandTrait for ReportRate {
-    fn name(&self) -> &'static str {
-        "report-rate"
-    }
+    #[arg(from_global)]
+    device: Option<String>,
+}
 
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .about("Report-rate configuration")
-            .defer(|cmd| {
-                cmd.args([Arg::new("div")
-                    .long("div")
-                    .required(false)
-                    .help("divider to to set")])
-            })
-    }
-
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
+impl ReportRate {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKMiscFeatures::REPORT_RATE)?;
 
-        if let Some(arg) = args.get_one::<String>("div") {
+        if let Some(arg) = self.div {
             let mut value = proto.get_report_rate()?;
 
-            value.set_div(yaml_serde::from_str(arg.as_str())?);
+            value.set_div(arg);
             proto.set_report_rate(&value)?;
         }
         let value = proto.get_report_rate()?;
@@ -319,62 +281,48 @@ impl CommandTrait for ReportRate {
     }
 }
 
-#[derive(Default)]
-struct SnapClick {}
+/// Snap-click configuration
+#[derive(Args)]
+struct SnapClick {
+    #[command(subcommand)]
+    command: Option<SnapClickCommand>,
 
-impl CommandTrait for SnapClick {
-    fn name(&self) -> &'static str {
-        "snap-click"
-    }
+    #[arg(from_global)]
+    device: Option<String>,
+}
 
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .about("Snap-click configuration")
-            .defer(|cmd| {
-                cmd.subcommand(Command::new("list").about("list all snap-clicks (default)"))
-                    .subcommand(
-                        Command::new("add").about("add a snap-click").args([
-                            Arg::new("type")
-                                .required(true)
-                                .help("snap-click type to set")
-                                .long_help(format!(
-                                    "snap-click type to set: {}",
-                                    DisplayIter::new(VKSnapClickType::iter().map(|v| {
-                                        yaml_serde::to_string(&v)
-                                            .unwrap_or_else(|_| "?".into())
-                                            .trim()
-                                            .to_string()
-                                    }))
-                                )),
-                            Arg::new("keycode")
-                                .required(true)
-                                .value_parser(value_parser!(u8))
-                                .num_args(2)
-                                .help("keycodes to set"),
-                        ]),
-                    )
-                    .subcommand(
-                        Command::new("remove")
-                            .about("remove a snap-click")
-                            .args([Arg::new("index")
-                                .value_parser(value_parser!(usize))
-                                .required(true)
-                                .help("snap-click index to remove")]),
-                    )
-            })
-    }
+#[derive(Default, Subcommand)]
+enum SnapClickCommand {
+    /// List all snap-clicks (default)
+    #[default]
+    List,
+    /// Add a snap-click
+    Add {
+        /// Snap-click type to set
+        #[arg(required = true, long_help = SnapClick::help_type())]
+        #[arg(value_parser = yaml_arg_parse::<VKSnapClickType>)]
+        r#type: VKSnapClickType,
 
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
+        /// Keycodes to set
+        #[arg(required = true, num_args(2..=2))]
+        keycode: Vec<u8>,
+    },
+    /// Remove a snap-click
+    Remove {
+        /// Snap-click index to remove
+        index: usize,
+    },
+}
+
+impl SnapClick {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
         let proto = ViaKeychronProtocol::new(&kbd);
 
         check_feature(&proto, VKMiscFeatures::SNAP_CLICK)?;
 
-        match args.subcommand() {
-            Some(("add", args)) => {
-                let keys: Vec<u8> = args.get_many("keycode").unwrap().copied().collect();
-                let snap_type: VKSnapClickType =
-                    yaml_serde::from_str(args.get_one::<String>("type").unwrap().as_str())?;
+        match &self.command {
+            Some(SnapClickCommand::Add { r#type, keycode }) => {
                 let mut value = proto.get_snap_click()?;
                 match value
                     .config
@@ -382,17 +330,16 @@ impl CommandTrait for SnapClick {
                     .find(|v| v.snap_type == VKSnapClickType::None)
                 {
                     Some(cfg) => {
-                        cfg.snap_type = snap_type;
-                        cfg.keycode = [keys[0], keys[1]];
+                        cfg.snap_type = *r#type;
+                        cfg.keycode = [keycode[0], keycode[1]];
                     }
                     None => return Err(anyhow!("Failed to add, no slots free")),
                 }
                 proto.set_snap_click(&value)?;
             }
-            Some(("remove", args)) => {
-                let index: usize = *args.get_one("index").unwrap();
+            Some(SnapClickCommand::Remove { index }) => {
                 let mut value = proto.get_snap_click()?;
-                match value.config.get_mut(index) {
+                match value.config.get_mut(*index) {
                     Some(cfg) => {
                         cfg.snap_type = VKSnapClickType::None;
                         cfg.keycode.fill(0);
@@ -418,49 +365,52 @@ impl CommandTrait for SnapClick {
 
         Ok(())
     }
+
+    fn help_type() -> String {
+        format!(
+            "snap-click type to set: {}",
+            DisplayIter::new(VKSnapClickType::iter().map(|v| {
+                yaml_serde::to_string(&v)
+                    .unwrap_or_else(|_| "?".into())
+                    .trim()
+                    .to_string()
+            }))
+        )
+    }
 }
 
-#[derive(Default)]
-struct WirelessLpm {}
+/// Wireless LPM configuration
+#[derive(Args)]
+#[command(visible_alias = "lpm")]
+struct WirelessLpm {
+    /// Set backlit disable time
+    #[arg(long = "backlit-disable-time")]
+    #[arg(visible_aliases = ["backlit", "backlit-time", "backlit-idle-time"])]
+    backlit: Option<u16>,
 
-impl CommandTrait for WirelessLpm {
-    fn name(&self) -> &'static str {
-        "wireless-lpm"
-    }
+    /// Set connected idle time
+    #[arg(long = "connected-idle-time")]
+    #[arg(visible_aliases = ["connected", "idle-time", "idle"])]
+    connected: Option<u16>,
 
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .visible_alias("lpm")
-            .about("Wireless LPM configuration")
-            .defer(|cmd| {
-                cmd.args([
-                    Arg::new("backlit")
-                        .long("backlit-disable-time")
-                        .visible_aliases(["backlit", "backlit-time", "backlit-idle-time"])
-                        .help("set backlit disable time")
-                        .value_parser(value_parser!(u16)),
-                    Arg::new("connected")
-                        .long("connected-idle-time")
-                        .visible_aliases(["connected", "idle-time", "idle"])
-                        .help("set connected idle time")
-                        .value_parser(value_parser!(u16)),
-                ])
-            })
-    }
+    #[arg(from_global)]
+    device: Option<String>,
+}
 
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
+impl WirelessLpm {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKMiscFeatures::WIRELESS_LPM)?;
 
         let mut lpm = proto.get_wireless_lpm()?;
         let mut send = false;
 
-        if let Some(&value) = args.get_one::<u16>("backlit") {
+        if let Some(value) = self.backlit {
             lpm.set_backlit_disable_time(value);
             send = true;
         }
-        if let Some(&value) = args.get_one::<u16>("connected") {
+        if let Some(value) = self.connected {
             lpm.set_connected_idle_time(value);
             send = true;
         }

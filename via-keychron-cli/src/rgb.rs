@@ -20,112 +20,90 @@
 ** Author: Sylvain Fargier <fargier.sylvain@gmail.com>
 */
 
-use std::sync::LazyLock;
-
 use anyhow::{Context, Result};
-use clap::{Arg, ArgAction, ArgMatches, Command, arg, value_parser};
+use clap::{Args, Subcommand};
 use colored::Colorize;
 use hidapi::HidApi;
 use via_protocol_keychron::{VKFeatures, VKHsv, VKRgbTrait, ViaKeychronProtocol};
 
-use crate::{
-    check_feature,
-    command::{BoxedCommandTrait, CommandRegistry, CommandTrait},
-    find_keyboard, print_list,
-};
+use crate::{check_feature, find_keyboard, print_list};
 
 mod layout;
 mod mixed;
 
-static REGISTRY: LazyLock<CommandRegistry> = LazyLock::new(|| {
-    CommandRegistry::from([
-        Indicators::boxed(),
-        mixed::Mixed::boxed(),
-        layout::Layout::boxed(),
-    ])
-});
+#[derive(Subcommand)]
+enum RgbCommand {
+    Indicators(Indicators),
+    MixedMode(mixed::MixedMode),
+    Layout(layout::Layout),
+}
 
-pub(super) const RGB: Rgb = Rgb {};
-pub(super) struct Rgb {}
+/// RGB related operations
+#[derive(Args)]
+pub struct Rgb {
+    /// Keyboard device
+    #[arg(global = true, long = "device", short = 'd')]
+    device: Option<String>,
 
-impl CommandTrait for Rgb {
-    fn name(&self) -> &'static str {
-        "rgb"
-    }
+    #[command(subcommand)]
+    command: RgbCommand,
+}
 
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .about("RGB related operations")
-            .subcommand_required(true)
-            .args([arg!(-d --device <DEVICE> "keyboard device").global(true)])
-            .defer(|cmd| REGISTRY.register(cmd))
-    }
-
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        if let Some((cmd, args)) = args.subcommand() {
-            REGISTRY.dispatch(hid, cmd, args)?;
+impl Rgb {
+    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        match &self.command {
+            RgbCommand::Indicators(d) => d.execute(hid),
+            RgbCommand::MixedMode(d) => d.execute(hid),
+            RgbCommand::Layout(d) => d.execute(hid),
         }
-        Ok(())
     }
 }
 
-#[derive(Default)]
-struct Indicators {}
+pub fn parse_color(value: &str) -> Result<VKHsv> {
+    let color =
+        csscolorparser::parse(value).with_context(|| format!("Failed to parse color: {value}"))?;
+    Ok(VKHsv::from(color))
+}
 
-impl CommandTrait for Indicators {
-    fn name(&self) -> &'static str {
-        "indicators"
-    }
+/// Indicators leds configuration
+#[derive(Args)]
+struct Indicators {
+    /// Enable/disable indicators
+    #[arg(long = "enable", visible_alias = "enabled")]
+    #[arg(default_missing_value = "true", num_args = 0..=1)]
+    enable: Option<bool>,
 
-    fn command(&self) -> Command {
-        Command::new(self.name())
-            .about("Indicators leds configuration")
-            .defer(|cmd| {
-                cmd.args([
-                    Arg::new("enable")
-                        .long("enable")
-                        .visible_alias("enabled")
-                        .help("enable/disable indicators")
-                        .num_args(0..=1)
-                        .default_missing_value("true")
-                        .value_parser(value_parser!(bool)),
-                    Arg::new("disable")
-                        .long("disable")
-                        .action(ArgAction::SetTrue)
-                        .help("disable indicators")
-                        .conflicts_with("enable"),
-                    Arg::new("color")
-                        .long("color")
-                        .help("color to set (css-color, ex: #ff00ff or blue)")
-                        .required(false),
-                ])
-            })
-    }
+    /// Disable indicators
+    #[arg(long = "disable", conflicts_with = "enable")]
+    disable: bool,
 
-    fn execute(&self, hid: &HidApi, args: &ArgMatches) -> Result<()> {
-        let kbd = find_keyboard(hid, args.get_one::<String>("device"))?;
+    /// Color to set (css-color, ex: #ff00ff or "blue")
+    #[arg(long = "color")]
+    #[arg(value_parser = parse_color)]
+    color: Option<VKHsv>,
+
+    #[arg(from_global)]
+    device: Option<String>,
+}
+
+impl Indicators {
+    fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
         let proto = ViaKeychronProtocol::new(&kbd);
         check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
 
         let mut value = proto.get_indicators()?;
         let mut send = false;
 
-        if let Some(arg) =
-            args.get_one::<bool>("enable")
-                .copied()
-                .or_else(|| match args.get_flag("disable") {
-                    true => Some(false),
-                    false => None,
-                })
-        {
+        if let Some(arg) = self.enable.or(match self.disable {
+            true => Some(false),
+            false => None,
+        }) {
             value.set_enabled(arg);
             send = true;
         }
-        if let Some(color) = args.get_one::<String>("color") {
-            value.set_color(&VKHsv::from(
-                csscolorparser::parse(color.as_str())
-                    .with_context(|| format!("Failed to parse color: {color}"))?,
-            ));
+        if let Some(ref color) = self.color {
+            value.set_color(color);
             send = true;
         }
 
