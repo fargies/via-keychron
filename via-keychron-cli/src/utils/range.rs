@@ -197,13 +197,19 @@ impl<U: RangeItem> Iterator for RangeWrapperIterator<U> {
 
 impl<U: std::fmt::Display + RangeItem> Display for RangeGeneric<U> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            RangeGeneric::Range(range) => write!(f, "{}..{}", range.start, range.end),
-            RangeGeneric::RangeFrom(range) => write!(f, "{}..", range.start),
-            RangeGeneric::RangeFull => write!(f, ".."),
-            RangeGeneric::RangeInclusive(range) => write!(f, "{}..={}", range.start(), range.end()),
-            RangeGeneric::RangeTo(range) => write!(f, "..{}", range.end),
-            RangeGeneric::RangeToInclusive(range) => write!(f, "..={}", range.end),
+        if self.end() == self.start() {
+            write!(f, "{}", self.start())
+        } else {
+            match self {
+                RangeGeneric::Range(range) => write!(f, "{}..{}", range.start, range.end),
+                RangeGeneric::RangeFrom(range) => write!(f, "{}..", range.start),
+                RangeGeneric::RangeFull => write!(f, ".."),
+                RangeGeneric::RangeInclusive(range) => {
+                    write!(f, "{}..={}", range.start(), range.end())
+                }
+                RangeGeneric::RangeTo(range) => write!(f, "..{}", range.end),
+                RangeGeneric::RangeToInclusive(range) => write!(f, "..={}", range.end),
+            }
         }
     }
 }
@@ -305,7 +311,10 @@ where
                             }
                         }
                     }
-                    None => Err(E::invalid_value(de::Unexpected::Str(value), &self)),
+                    None => match value.parse::<U>() {
+                        Ok(value) => Ok(RangeGeneric::RangeInclusive(value..=value)),
+                        Err(_) => Err(E::invalid_value(de::Unexpected::Str(value), &self)),
+                    },
                 }
             }
         }
@@ -338,6 +347,12 @@ mod tests {
         test_value("..", i16::MIN, i16::MAX);
         test_value("1..", 1, i16::MAX);
         test_value("..=13", u32::MIN, 13u32);
+        test_value("1", 1u32, 1u32);
+
+        assert_eq!(
+            yaml_serde::from_str::<RangeGeneric<u32>>("1").unwrap(),
+            RangeGeneric::RangeInclusive(1..=1)
+        );
 
         let range: RangeGeneric<u16> = yaml_serde::from_str("1..=12").unwrap();
         assert_eq!(

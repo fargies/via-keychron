@@ -30,7 +30,7 @@ use via_protocol_keychron::{VKFeatures, VKRgbMixedRegions, VKRgbTrait, ViaKeychr
 
 use crate::{
     check_feature, find_keyboard,
-    utils::{DisplayIter, RangeGeneric, yaml_arg_parse_stdin},
+    utils::{DisplayIter, RangeGeneric, yaml_arg_parse, yaml_arg_parse_stdin},
 };
 
 type KeyRegionArg = (RangeGeneric<u8>, u8);
@@ -61,7 +61,7 @@ enum MixedLayoutCommand {
         /// Leds to retrieve
         ///
         /// Ranges may be used (ex: ..20 or 5..=8)
-        #[arg(value_parser = MixedLayout::parse_key, value_name = "led_index")]
+        #[arg(value_parser = yaml_arg_parse::<RangeGeneric<u8>>, value_name = "led_index")]
         key: Vec<RangeGeneric<u8>>,
 
         /// Display output as yaml
@@ -136,7 +136,7 @@ impl MixedLayout {
                     let effects: BTreeMap<String, Vec<u8>> = yaml_arg_parse_stdin(yaml.as_str())?;
 
                     for (led, regions) in effects {
-                        let key = Self::parse_key(led.as_str())?;
+                        let key: RangeGeneric<u8> = yaml_arg_parse(led.as_str())?;
 
                         if key.is_upper_bounded() && key.end() as usize >= led_count {
                             return Err(anyhow!(
@@ -210,16 +210,10 @@ impl MixedLayout {
         Ok(())
     }
 
-    pub fn parse_key(value: &str) -> Result<RangeGeneric<u8>> {
-        Ok(yaml_serde::from_str::<RangeGeneric<u8>>(value)
-            .or_else(|_| value.parse::<u8>().map(|v| RangeGeneric::from(v..=v)))?)
-    }
-
     pub fn parse_key_region(value: &str) -> Result<KeyRegionArg> {
         match value.split_once(':') {
             Some((led_index, region)) => Ok((
-                yaml_serde::from_str::<RangeGeneric<u8>>(led_index)
-                    .or_else(|_| led_index.parse::<u8>().map(|v| RangeGeneric::from(v..=v)))?,
+                yaml_serde::from_str::<RangeGeneric<u8>>(led_index)?,
                 region.parse::<u8>()?,
             )),
             None => Err(anyhow::anyhow!("no \":\" delimeter found")),

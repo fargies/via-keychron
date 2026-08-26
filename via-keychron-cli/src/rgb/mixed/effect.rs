@@ -354,8 +354,7 @@ impl MixedEffect {
         match value.split_once(':') {
             Some((region, effect)) => Ok((
                 region.parse::<u8>()?,
-                yaml_serde::from_str::<RangeGeneric<u8>>(effect)
-                    .or_else(|_| effect.parse::<u8>().map(|v| RangeGeneric::from(v..=v)))?,
+                yaml_serde::from_str::<RangeGeneric<u8>>(effect)?,
             )),
             None => Err(anyhow::anyhow!("no \":\" delimeter found")),
         }

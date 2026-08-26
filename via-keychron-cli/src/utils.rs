@@ -26,6 +26,9 @@ pub(crate) use range::RangeGeneric;
 mod clap_ext;
 pub(crate) use clap_ext::*;
 
+mod colored_ext;
+pub(crate) use colored_ext::*;
+
 pub(crate) enum DisplayAsDebug<'a, T> {
     Borrowed(&'a T),
     Owned(T),
