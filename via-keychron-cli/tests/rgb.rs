@@ -28,9 +28,10 @@ mod rgb {
 
     use crate::common::vk_command;
 
-    mod mixed_layout;
     mod mixed_effect;
+    mod mixed_layout;
     mod per_key;
+    mod info;
 
     fn check_feature(kbd: &str, feature: VKFeatures) -> Result<bool> {
         let ret = vk_command().args(["info", "--device", kbd]).output()?;

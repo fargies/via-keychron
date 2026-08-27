@@ -24,13 +24,19 @@ use anyhow::Result;
 use serde::de::DeserializeOwned;
 
 /// Load inline yaml or stdin when arg is "-"
-pub(crate) fn yaml_arg_parse_stdin<T>(arg: &str) -> Result<T> where T: DeserializeOwned {
+pub(crate) fn yaml_arg_parse_stdin<T>(arg: &str) -> Result<T>
+where
+    T: DeserializeOwned,
+{
     Ok(match arg {
         "-" => yaml_serde::from_reader::<_, T>(std::io::stdin())?,
         _ => yaml_serde::from_str::<T>(arg)?,
     })
 }
 
-pub(crate) fn yaml_arg_parse<T>(arg: &str) -> Result<T> where T: DeserializeOwned {
+pub(crate) fn yaml_arg_parse<T>(arg: &str) -> Result<T>
+where
+    T: DeserializeOwned,
+{
     Ok(yaml_serde::from_str(arg)?)
 }

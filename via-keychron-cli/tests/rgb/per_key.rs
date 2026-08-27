@@ -28,7 +28,7 @@ mod tests {
     use via_protocol_keychron::VKFeatures;
 
     use crate::{
-        common::{get_keyboard, test_help_messages, vk_command},
+        common::{get_keyboard, test_help_messages, test_command_output, vk_command},
         rgb::check_feature,
     };
 
@@ -38,30 +38,19 @@ mod tests {
         let kbd = get_keyboard()?;
         let has_feature = check_feature(&kbd, VKFeatures::KEYCHRON_RGB)?;
 
-        for (command, txt) in [
-            (
-                ["rgb", "pk", "layout", "--device", &kbd].as_slice(),
-                ["RGB Per-Key Layout"].as_slice(),
-            ),
-            (
-                &["rgb", "pk", "info", "--device", &kbd],
-                &["RGB Per-Key Mode Info", "Type:"],
-            ),
-        ] {
-            let ret = vk_command().args(command).output()?;
-            let (out, err) = (str::from_utf8(&ret.stdout)?, str::from_utf8(&ret.stderr)?);
-            tracing::trace!(out, err);
-            if has_feature {
-                assert!(ret.status.success());
-                for txt in txt {
-                    assert!(out.contains(txt), "no {txt:?} found");
-                }
-            } else {
-                assert!(!ret.status.success());
-                assert!(err.contains("Feature not supported on this device"));
-            }
-        }
-        Ok(())
+        test_command_output(
+            [
+                (
+                    ["rgb", "pk", "layout", "--device", &kbd].as_slice(),
+                    ["RGB Per-Key Layout"].as_slice(),
+                ),
+                (
+                    &["rgb", "pk", "info", "--device", &kbd],
+                    &["RGB Per-Key Mode Info", "Type:"],
+                ),
+            ],
+            has_feature,
+        )
     }
 
     fn load(kbd: &str) -> Result<String> {

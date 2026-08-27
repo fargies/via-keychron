@@ -88,6 +88,31 @@ pub fn test_help_messages<
     Ok(())
 }
 
+pub fn test_command_output<
+    K: AsRef<[impl AsRef<std::ffi::OsStr>]>,
+    J: AsRef<[impl AsRef<str>]>,
+    T: AsRef<[(K, J)]>,
+>(
+    test: T,
+    has_feature: bool,
+) -> Result<()> {
+    for (command, messages) in test.as_ref() {
+        let ret = vk_command().args(command.as_ref()).output()?;
+        let (out, err) = (str::from_utf8(&ret.stdout)?, str::from_utf8(&ret.stderr)?);
+        tracing::trace!(out, err);
+        if has_feature {
+            assert!(ret.status.success());
+            for txt in messages.as_ref() {
+                assert!(out.contains(txt.as_ref()), "no {:?} found", txt.as_ref());
+            }
+        } else {
+            assert!(!ret.status.success());
+            assert!(err.contains("Feature not supported on this device"));
+        }
+    }
+    Ok(())
+}
+
 #[ctor::ctor(unsafe)]
 fn setup() {
     use tracing_subscriber::{

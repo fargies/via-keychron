@@ -99,3 +99,42 @@ where
         list.finish()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_as_debug() {
+        let value = "test";
+
+        /* use Debug to Display */
+        assert_eq!(format!("{}", DisplayAsDebug::Borrowed(&value)), "\"test\"");
+        assert_eq!(
+            format!("{}", DisplayAsDebug::Owned(value.to_string())),
+            "\"test\""
+        );
+
+        /* the other way arround, use Display to Debug */
+        assert_eq!(format!("{:?}", DisplayAsDebug::Borrowed(&value)), "test");
+        assert_eq!(
+            format!("{:?}", DisplayAsDebug::Owned(value.to_string())),
+            "test"
+        );
+    }
+
+    #[test]
+    fn display_iter() {
+        let values = [1, 2, 3, 4];
+
+        assert_eq!(
+            format!(
+                "{} {:?}",
+                DisplayIter::new(values.iter()),
+                DisplayIter::new(values.iter())
+            )
+            .as_str(),
+            "[1, 2, 3, 4] [1, 2, 3, 4]"
+        );
+    }
+}

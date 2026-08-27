@@ -340,6 +340,7 @@ mod tests {
             assert!(!txt.is_empty());
             assert_eq!(start, range.start());
             assert_eq!(end, range.end());
+            assert!(range.contains(&range.end()));
         }
         test_value("1..=12", 1u32, 12u32);
         test_value("1..13", 1u32, 12u32);
@@ -359,6 +360,9 @@ mod tests {
             (range.start() + range.end()) * (range.checked_len().unwrap_or(0) / 2),
             range.iter().sum::<u16>()
         );
+        assert!(!range.is_empty());
+        assert!(range.contains(&12));
+        assert!(!range.contains(&13));
 
         let err = yaml_serde::from_str::<RangeGeneric<u32>>("blah").expect_err("should fail");
         tracing::debug!("parsing error: {err}");
@@ -372,6 +376,7 @@ mod tests {
         assert_eq!(1, range.end());
         assert_eq!(Some(0), range.checked_len());
         assert_eq!(None, range.iter().next());
+        assert!(range.is_empty());
     }
 
     #[test]

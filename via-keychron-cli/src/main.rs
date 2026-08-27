@@ -29,6 +29,7 @@ use hidapi::HidApi;
 use tracing_subscriber::{EnvFilter, Registry, fmt, layer::SubscriberExt, util::SubscriberInitExt};
 use via_protocol_keychron::{KeyboardDevice, VKFeatures, ViaKeychronProtocol, discover_keyboards};
 
+mod analog;
 mod info;
 mod misc;
 mod rgb;
@@ -88,7 +89,7 @@ pub fn check_feature(proto: &ViaKeychronProtocol, feature: VKFeatures) -> Result
 #[command(version, about, infer_long_args = true, infer_subcommands = true)]
 struct VKCli {
     #[command(subcommand)]
-    command: VKCliCommand
+    command: VKCliCommand,
 }
 
 #[derive(Subcommand)]
@@ -99,7 +100,7 @@ enum VKCliCommand {
 
     Info(info::Info),
     Misc(misc::Misc),
-    Rgb(rgb::Rgb)
+    Rgb(rgb::Rgb),
 }
 
 impl VKCli {

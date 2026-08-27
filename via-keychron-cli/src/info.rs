@@ -88,7 +88,10 @@ impl Info {
                 ),
                 ("RGB Led Count", rgb.led_count),
                 ("RGB Mixed Regions Count", rgb.mixed.get_region_count()),
-                ("RGB Mixed Effects/Regions", rgb.mixed.get_effects_per_region())
+                (
+                    "RGB Mixed Effects/Regions",
+                    rgb.mixed.get_effects_per_region()
+                )
             );
         }
         if let Some(analog) = info.analog.as_ref() {
