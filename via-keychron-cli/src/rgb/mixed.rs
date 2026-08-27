@@ -23,10 +23,9 @@
 use anyhow::Result;
 use clap::{Args, Subcommand};
 use colored::Colorize;
-use hidapi::HidApi;
-use via_protocol_keychron::{VKFeatures, VKRgbTrait, ViaKeychronProtocol};
+use via_protocol_keychron::{VKRgbTrait, ViaKeychronProtocol};
 
-use crate::{check_feature, find_keyboard, print_list};
+use crate::print_list;
 
 mod effect;
 mod layout;
@@ -46,28 +45,21 @@ pub struct MixedMode {
 }
 
 impl MixedMode {
-    pub fn execute(&self, hid: &HidApi) -> Result<()> {
+    pub fn execute(&self, proto: &ViaKeychronProtocol) -> Result<()> {
         match &self.command {
-            MixedModeCommand::Info(info) => info.execute(hid),
-            MixedModeCommand::Layout(layout) => layout.execute(hid),
-            MixedModeCommand::Effect(effect) => effect.execute(hid),
+            MixedModeCommand::Info(info) => info.execute(proto),
+            MixedModeCommand::Layout(layout) => layout.execute(proto),
+            MixedModeCommand::Effect(effect) => effect.execute(proto),
         }
     }
 }
 
 /// Mixed mode information
 #[derive(Args)]
-struct MixedInfo {
-    #[arg(from_global)]
-    device: Option<String>,
-}
+struct MixedInfo {}
 
 impl MixedInfo {
-    fn execute(&self, hid: &HidApi) -> Result<()> {
-        let kbd = find_keyboard(hid, self.device.as_ref())?;
-        let proto = ViaKeychronProtocol::new(&kbd);
-        check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
-
+    fn execute(&self, proto: &ViaKeychronProtocol) -> Result<()> {
         let info = proto.get_mixed_info()?;
         println!("{}", "RGB Mixed Mode Info".blue().bold().underline());
         print_list!(

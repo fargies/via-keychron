@@ -26,13 +26,12 @@ use anyhow::{Result, anyhow};
 use clap::{Args, Subcommand};
 use colored::Colorize;
 use csscolorparser::Color;
-use hidapi::HidApi;
 use via_protocol_keychron::{
-    VKFeatures, VKHsv, VKRgbMixedEffect, VKRgbMixedEffectList, VKRgbTrait, ViaKeychronProtocol,
+    VKHsv, VKRgbMixedEffect, VKRgbMixedEffectList, VKRgbTrait, ViaKeychronProtocol,
 };
 
 use crate::{
-    check_feature, find_keyboard, print_list,
+    print_list,
     utils::{RangeGeneric, yaml_arg_parse_stdin},
 };
 
@@ -43,9 +42,6 @@ type RegionEffectArg = (u8, RangeGeneric<u8>);
 pub struct MixedEffect {
     #[command(subcommand)]
     command: Option<MixedEffectCommand>,
-
-    #[arg(from_global)]
-    device: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -129,11 +125,7 @@ enum MixedEffectCommand {
 }
 
 impl MixedEffect {
-    pub fn execute(&self, hid: &HidApi) -> Result<()> {
-        let kbd = find_keyboard(hid, self.device.as_ref())?;
-        let proto = ViaKeychronProtocol::new(&kbd);
-        check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
-
+    pub fn execute(&self, proto: &ViaKeychronProtocol) -> Result<()> {
         match &self.command {
             Some(MixedEffectCommand::Get { reg_effect, yaml }) => {
                 let info = proto.get_mixed_info()?;
@@ -144,13 +136,14 @@ impl MixedEffect {
                     true => Some(yaml_serde::value::Mapping::new()),
                     false => None,
                 };
-                const TITLES: &[&str] = &[
+                const TITLES: &[&str] = [
                     "region:effect",
                     "effect_num",
                     "color (hue/sat.)",
                     "speed",
                     "time",
-                ];
+                ]
+                .as_slice();
                 if map.is_none() {
                     for (idx, title) in TITLES.iter().enumerate() {
                         if idx == 0 {
@@ -235,7 +228,7 @@ impl MixedEffect {
                                 start,
                                 effects: [effect.clone()].into(),
                             }
-                            .send(&proto)?;
+                            .send(proto)?;
                         }
                     }
                 } else {
@@ -266,7 +259,7 @@ impl MixedEffect {
                             start: effect_range.start(),
                             effects: vec![effect; effect_range.checked_len().unwrap() as usize],
                         }
-                        .send(&proto)?;
+                        .send(proto)?;
                     }
                 }
             }
@@ -295,7 +288,7 @@ impl MixedEffect {
                             }
                         }
                         let mut part =
-                            VKRgbMixedEffectList::load_part(&proto, region, start, count as u8)?;
+                            VKRgbMixedEffectList::load_part(proto, region, start, count as u8)?;
                         for effect in part.effects.iter_mut() {
                             if let Some(index) = effect_num {
                                 effect.effect = *index;
@@ -311,7 +304,7 @@ impl MixedEffect {
                                 effect.time = *time;
                             }
                         }
-                        part.send(&proto)?;
+                        part.send(proto)?;
                     }
                 }
             }

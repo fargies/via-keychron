@@ -25,13 +25,15 @@ use std::collections::BTreeMap;
 use anyhow::{Result, anyhow};
 use clap::{Args, Subcommand};
 use colored::Colorize;
-use hidapi::HidApi;
 use via_protocol_keychron::{
-    VKFeatures, VKHsv, VKRgbPerKeyConfig, VKRgbPerKeyType, VKRgbTrait, ViaKeychronProtocol,
+    VKHsv, VKRgbPerKeyConfig, VKRgbPerKeyType, VKRgbTrait, ViaKeychronProtocol,
 };
 
 use crate::{
-    check_feature, find_keyboard, print_list, utils::{Colored, DisplayIter, RangeGeneric, vkhsv_to_colored, yaml_arg_parse, yaml_arg_parse_stdin},
+    print_list,
+    utils::{
+        Colored, DisplayIter, RangeGeneric, vkhsv_to_colored, yaml_arg_parse, yaml_arg_parse_stdin,
+    },
 };
 
 type KeyColor = (RangeGeneric<u8>, VKHsv);
@@ -89,17 +91,10 @@ enum PerKeyCommand {
 pub struct PerKey {
     #[command(subcommand)]
     command: PerKeyCommand,
-
-    #[arg(from_global)]
-    device: Option<String>,
 }
 
 impl PerKey {
-    pub fn execute(&self, hid: &HidApi) -> Result<()> {
-        let kbd = find_keyboard(hid, self.device.as_ref())?;
-        let proto = ViaKeychronProtocol::new(&kbd);
-        check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
-
+    pub fn execute(&self, proto: &ViaKeychronProtocol) -> Result<()> {
         match &self.command {
             PerKeyCommand::Set {
                 key_color,
@@ -118,11 +113,11 @@ impl PerKey {
                             start: range.start(),
                             config: colors.into_iter().map(VKHsv::from).collect(),
                         }
-                        .send(&proto)?;
+                        .send(proto)?;
                     }
                 } else {
                     if let Some(t) = r#type {
-                        t.send(&proto)?;
+                        t.send(proto)?;
                     }
                     for (led, _) in key_color {
                         if led.end() as usize >= led_count && led.is_upper_bounded() {
@@ -142,7 +137,7 @@ impl PerKey {
                             start: key.start(),
                             config: vec![color.clone(); key.checked_len().unwrap() as usize],
                         }
-                        .send(&proto)?;
+                        .send(proto)?;
                     }
                 }
                 Ok(())
@@ -165,10 +160,10 @@ impl PerKey {
                         key.checked_len()
                         && len as usize <= VKRgbPerKeyConfig::MAX_REQ_ITEMS
                     {
-                        let part = VKRgbPerKeyConfig::load_part(&proto, key.start(), len)?;
+                        let part = VKRgbPerKeyConfig::load_part(proto, key.start(), len)?;
                         Box::new(part.config.into_iter())
                     } else {
-                        let part = VKRgbPerKeyConfig::load(&proto)?;
+                        let part = VKRgbPerKeyConfig::load(proto)?;
                         Box::new(
                             part.config
                                 .into_iter()
@@ -192,7 +187,7 @@ impl PerKey {
                 Ok(())
             }
             PerKeyCommand::Info => {
-                let pk_type = VKRgbPerKeyType::load(&proto)?;
+                let pk_type = VKRgbPerKeyType::load(proto)?;
                 println!("{}", "RGB Per-Key Mode Info".blue().bold().underline());
 
                 print_list!(("Per-Key Type", yaml_serde::to_string(&pk_type)?.trim()));
@@ -200,14 +195,17 @@ impl PerKey {
             }
             PerKeyCommand::Layout { indexes } => {
                 let rgb_layout = proto.get_rgb_layout()?;
-                let config = VKRgbPerKeyConfig::load(&proto)?;
+                let config = VKRgbPerKeyConfig::load(proto)?;
                 println!("{}", "RGB Per-Key Layout".blue().bold().underline());
                 for row in rgb_layout.matrix.iter() {
                     for col in row.iter() {
                         if *indexes {
                             match col {
                                 Some(idx) if let Some(vkhsv) = config.config.get(*idx as usize) => {
-                                    print!("{:^3} ", idx.to_string().on_color(vkhsv_to_colored(vkhsv)));
+                                    print!(
+                                        "{:^3} ",
+                                        idx.to_string().on_color(vkhsv_to_colored(vkhsv))
+                                    );
                                 }
                                 Some(_) => print!("{:^3} ", "?".red()),
                                 None => print!("{:^3} ", "--".blue().dimmed()),

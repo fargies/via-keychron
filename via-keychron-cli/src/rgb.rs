@@ -23,7 +23,9 @@
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 use hidapi::HidApi;
-use via_protocol_keychron::VKHsv;
+use via_protocol_keychron::{VKFeatures, VKHsv, ViaKeychronProtocol};
+
+use crate::{check_feature, find_keyboard};
 
 mod indicators;
 mod info;
@@ -53,12 +55,16 @@ pub struct Rgb {
 
 impl Rgb {
     pub fn execute(&self, hid: &HidApi) -> Result<()> {
+        let kbd = find_keyboard(hid, self.device.as_ref())?;
+        let proto = ViaKeychronProtocol::new(&kbd);
+        check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
+
         match &self.command {
-            RgbCommand::Info(d) => d.execute(hid),
-            RgbCommand::Indicators(d) => d.execute(hid),
-            RgbCommand::MixedMode(d) => d.execute(hid),
-            RgbCommand::Layout(d) => d.execute(hid),
-            RgbCommand::PerKey(d) => d.execute(hid),
+            RgbCommand::Info(d) => d.execute(&proto),
+            RgbCommand::Indicators(d) => d.execute(&proto),
+            RgbCommand::MixedMode(d) => d.execute(&proto),
+            RgbCommand::Layout(d) => d.execute(&proto),
+            RgbCommand::PerKey(d) => d.execute(&proto),
         }
     }
 }

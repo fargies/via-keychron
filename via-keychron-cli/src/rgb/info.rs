@@ -23,23 +23,16 @@
 use anyhow::Result;
 use clap::Args;
 use colored::Colorize;
-use hidapi::HidApi;
-use via_protocol_keychron::{VKFeatures, VKRgbTrait, ViaKeychronProtocol};
+use via_protocol_keychron::{VKRgbTrait, ViaKeychronProtocol};
 
-use crate::{check_feature, find_keyboard, print_list};
+use crate::print_list;
 
 /// Keychron RGB extension information
 #[derive(Args)]
-pub struct Info {
-    #[arg(from_global)]
-    device: Option<String>,
-}
+pub struct Info {}
 
 impl Info {
-    pub fn execute(&self, hid: &HidApi) -> Result<()> {
-        let kbd = find_keyboard(hid, self.device.as_ref())?;
-        let proto = ViaKeychronProtocol::new(&kbd);
-        check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
+    pub fn execute(&self, proto: &ViaKeychronProtocol) -> Result<()> {
         let rgb = proto.get_rgb_info()?;
 
         println!("{}", "Keychron RGB Info".blue().bold().underline());

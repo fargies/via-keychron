@@ -23,10 +23,9 @@
 use anyhow::Result;
 use clap::Args;
 use colored::Colorize;
-use hidapi::HidApi;
-use via_protocol_keychron::{VKFeatures, VKHsv, VKRgbTrait, ViaKeychronProtocol};
+use via_protocol_keychron::{VKHsv, VKRgbTrait, ViaKeychronProtocol};
 
-use crate::{check_feature, find_keyboard, print_list, rgb::parse_color};
+use crate::{print_list, rgb::parse_color};
 
 /// Indicators leds configuration
 #[derive(Args)]
@@ -44,17 +43,10 @@ pub struct Indicators {
     #[arg(long = "color")]
     #[arg(value_parser = parse_color)]
     color: Option<VKHsv>,
-
-    #[arg(from_global)]
-    device: Option<String>,
 }
 
 impl Indicators {
-    pub fn execute(&self, hid: &HidApi) -> Result<()> {
-        let kbd = find_keyboard(hid, self.device.as_ref())?;
-        let proto = ViaKeychronProtocol::new(&kbd);
-        check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
-
+    pub fn execute(&self, proto: &ViaKeychronProtocol) -> Result<()> {
         let mut value = proto.get_indicators()?;
         let mut send = false;
 

@@ -25,13 +25,9 @@ use std::collections::BTreeMap;
 use anyhow::{Result, anyhow};
 use clap::{Args, Subcommand};
 use colored::{Color, Colorize};
-use hidapi::HidApi;
-use via_protocol_keychron::{VKFeatures, VKRgbMixedRegions, VKRgbTrait, ViaKeychronProtocol};
+use via_protocol_keychron::{VKRgbMixedRegions, VKRgbTrait, ViaKeychronProtocol};
 
-use crate::{
-    check_feature, find_keyboard,
-    utils::{DisplayIter, RangeGeneric, yaml_arg_parse, yaml_arg_parse_stdin},
-};
+use crate::utils::{DisplayIter, RangeGeneric, yaml_arg_parse, yaml_arg_parse_stdin};
 
 type KeyRegionArg = (RangeGeneric<u8>, u8);
 
@@ -75,17 +71,10 @@ enum MixedLayoutCommand {
 pub struct MixedLayout {
     #[command(subcommand)]
     command: Option<MixedLayoutCommand>,
-
-    #[arg(from_global)]
-    device: Option<String>,
 }
 
 impl MixedLayout {
-    pub fn execute(&self, hid: &HidApi) -> Result<()> {
-        let kbd = find_keyboard(hid, self.device.as_ref())?;
-        let proto = ViaKeychronProtocol::new(&kbd);
-        check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
-
+    pub fn execute(&self, proto: &ViaKeychronProtocol) -> Result<()> {
         match &self.command {
             Some(MixedLayoutCommand::Get { key, yaml }) => {
                 let led_count = proto.get_led_count()?;
@@ -103,7 +92,7 @@ impl MixedLayout {
                     if let Some(len) = key.checked_len()
                         && len as usize <= VKRgbMixedRegions::MAX_REQ_ITEMS
                     {
-                        let part = VKRgbMixedRegions::load_part(&proto, key.start(), len)?;
+                        let part = VKRgbMixedRegions::load_part(proto, key.start(), len)?;
                         if *yaml {
                             println!(
                                 "{}: {}",
@@ -114,7 +103,7 @@ impl MixedLayout {
                             Self::print_region(part.regions.as_slice());
                         }
                     } else {
-                        let part = VKRgbMixedRegions::load(&proto)?;
+                        let part = VKRgbMixedRegions::load(proto)?;
                         let end = (key.end() as usize).min(led_count - 1);
                         if *yaml {
                             println!(
@@ -148,7 +137,7 @@ impl MixedLayout {
                             start: key.start(),
                             regions,
                         }
-                        .send(&proto)?;
+                        .send(proto)?;
                     }
                 } else {
                     /* validate args */
@@ -174,7 +163,7 @@ impl MixedLayout {
                             start: key.start(),
                             regions: vec![*region; len],
                         };
-                        region.send(&proto)?;
+                        region.send(proto)?;
                     }
                 }
             }

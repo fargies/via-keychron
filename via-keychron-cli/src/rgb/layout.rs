@@ -23,24 +23,14 @@
 use anyhow::Result;
 use clap::Args;
 use colored::Colorize;
-use hidapi::HidApi;
-use via_protocol_keychron::{VKFeatures, VKRgbTrait, ViaKeychronProtocol};
-
-use crate::{check_feature, find_keyboard};
+use via_protocol_keychron::{VKRgbTrait, ViaKeychronProtocol};
 
 /// Display the keyboard led layout
 #[derive(Args)]
-pub struct Layout {
-    #[arg(from_global)]
-    device: Option<String>,
-}
+pub struct Layout {}
 
 impl Layout {
-    pub fn execute(&self, hid: &HidApi) -> Result<()> {
-        let kbd = find_keyboard(hid, self.device.as_ref())?;
-        let proto = ViaKeychronProtocol::new(&kbd);
-        check_feature(&proto, VKFeatures::KEYCHRON_RGB)?;
-
+    pub fn execute(&self, proto: &ViaKeychronProtocol) -> Result<()> {
         let rgb_layout = proto.get_rgb_layout()?;
         println!("{}", "RGB Led Layout".blue().bold().underline());
         for row in rgb_layout.matrix.iter() {
