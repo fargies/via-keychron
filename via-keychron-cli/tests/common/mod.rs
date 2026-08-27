@@ -58,6 +58,36 @@ pub fn get_keyboard() -> Result<String> {
         .ok_or_else(|| anyhow!("failed to capture usb_id"))
 }
 
+pub fn test_help_messages<
+    K: AsRef<[impl AsRef<std::ffi::OsStr>]>,
+    J: AsRef<[impl AsRef<std::ffi::OsStr>]>,
+    C: AsRef<[J]>,
+>(
+    prefix: K,
+    commands: C,
+) -> Result<()> {
+    for args in commands.as_ref().iter() {
+        let ret = vk_command()
+            .args(prefix.as_ref())
+            .args(args.as_ref())
+            .arg("-h")
+            .output()?;
+        let (out, err) = (str::from_utf8(&ret.stdout)?, str::from_utf8(&ret.stderr)?);
+        tracing::trace!(out, err);
+        assert!(ret.status.success());
+
+        let ret = vk_command()
+            .args(prefix.as_ref())
+            .args(args.as_ref())
+            .arg("--help")
+            .output()?;
+        let (out, err) = (str::from_utf8(&ret.stdout)?, str::from_utf8(&ret.stderr)?);
+        tracing::trace!(out, err);
+        assert!(ret.status.success());
+    }
+    Ok(())
+}
+
 #[ctor::ctor(unsafe)]
 fn setup() {
     use tracing_subscriber::{

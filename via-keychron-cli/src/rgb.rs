@@ -26,12 +26,14 @@ use hidapi::HidApi;
 use via_protocol_keychron::VKHsv;
 
 mod indicators;
+mod info;
 mod layout;
 mod mixed;
 mod per_key;
 
 #[derive(Subcommand)]
 enum RgbCommand {
+    Info(info::Info),
     Indicators(indicators::Indicators),
     MixedMode(mixed::MixedMode),
     Layout(layout::Layout),
@@ -52,6 +54,7 @@ pub struct Rgb {
 impl Rgb {
     pub fn execute(&self, hid: &HidApi) -> Result<()> {
         match &self.command {
+            RgbCommand::Info(d) => d.execute(hid),
             RgbCommand::Indicators(d) => d.execute(hid),
             RgbCommand::MixedMode(d) => d.execute(hid),
             RgbCommand::Layout(d) => d.execute(hid),

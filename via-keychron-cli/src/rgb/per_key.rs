@@ -193,7 +193,7 @@ impl PerKey {
             }
             PerKeyCommand::Info => {
                 let pk_type = VKRgbPerKeyType::load(&proto)?;
-                println!("{}", "RGB PerKey Mode Info".blue().bold().underline());
+                println!("{}", "RGB Per-Key Mode Info".blue().bold().underline());
 
                 print_list!(("Per-Key Type", yaml_serde::to_string(&pk_type)?.trim()));
                 Ok(())

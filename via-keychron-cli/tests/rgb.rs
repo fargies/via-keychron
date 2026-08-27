@@ -30,6 +30,7 @@ mod rgb {
 
     mod mixed_layout;
     mod mixed_effect;
+    mod per_key;
 
     fn check_feature(kbd: &str, feature: VKFeatures) -> Result<bool> {
         let ret = vk_command().args(["info", "--device", kbd]).output()?;

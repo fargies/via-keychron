@@ -26,7 +26,7 @@ mod tests {
     use via_protocol_keychron::VKFeatures;
 
     use crate::{
-        common::{get_keyboard, vk_command},
+        common::{get_keyboard, test_help_messages, vk_command},
         rgb::check_feature,
     };
 
@@ -144,16 +144,17 @@ mod tests {
         tracing::trace!(out, err);
         assert!(ret.status.success());
 
-        let ret =
-            vk_command()
-                .args(["rgb", "--device", &kbd, "mixed", "layout", "set", "-y", out])
-                .output()?;
+        let ret = vk_command()
+            .args(["rgb", "--device", &kbd, "mixed", "layout", "set", "-y", out])
+            .output()?;
         let (out, err) = (str::from_utf8(&ret.stdout)?, str::from_utf8(&ret.stderr)?);
         tracing::trace!(out, err);
         assert!(ret.status.success());
 
         let ret = vk_command()
-            .args(["rgb", "--device", &kbd, "mixed", "layout", "set", "..:0", "-y", out])
+            .args([
+                "rgb", "--device", &kbd, "mixed", "layout", "set", "..:0", "-y", out,
+            ])
             .output()?;
         let (out, err) = (str::from_utf8(&ret.stdout)?, str::from_utf8(&ret.stderr)?);
         tracing::trace!(out, err);
@@ -161,5 +162,13 @@ mod tests {
         assert!(err.contains("cannot be used"));
 
         Ok(())
+    }
+
+    #[test]
+    fn help() -> Result<()> {
+        test_help_messages(
+            ["rgb", "mixed", "layout"],
+            [[].as_slice(), &["info"], &["set"], &["get"]],
+        )
     }
 }
