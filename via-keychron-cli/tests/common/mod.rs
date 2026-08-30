@@ -27,6 +27,7 @@ use std::{process::Command, sync::LazyLock};
 
 use anyhow::{Result, anyhow};
 use regex::Regex;
+use via_protocol_keychron::VKFeatures;
 
 pub const VK_BIN: &str = std::env!("CARGO_BIN_EXE_vk");
 pub static DEVICE_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -111,6 +112,18 @@ pub fn test_command_output<
         }
     }
     Ok(())
+}
+
+pub fn check_feature(kbd: &str, feature: VKFeatures) -> Result<bool> {
+    let ret = vk_command().args(["info", "--device", kbd]).output()?;
+    assert!(ret.status.success(), "failed to get device info");
+    let features = str::from_utf8(&ret.stdout)?
+        .lines()
+        .find(|l| l.starts_with("Features"))
+        .expect("features not found");
+    tracing::trace!(features);
+    let feature = yaml_serde::to_string(&feature)?.trim().to_string();
+    Ok(features.contains(feature.as_str()))
 }
 
 #[ctor::ctor(unsafe)]

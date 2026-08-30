@@ -27,7 +27,7 @@ use clap::{Args, Subcommand};
 use colored::{Color, Colorize};
 use via_protocol_keychron::{VKRgbMixedRegions, VKRgbTrait, ViaKeychronProtocol};
 
-use crate::utils::{DisplayIter, RangeGeneric, yaml_arg_parse, yaml_arg_parse_stdin};
+use crate::utils::{DisplayIter, RangeGeneric, TabledLayout, yaml_arg_parse, yaml_arg_parse_stdin};
 
 type KeyRegionArg = (RangeGeneric<u8>, u8);
 
@@ -174,26 +174,33 @@ impl MixedLayout {
                 );
                 const COLORS: [Color; 3] =
                     [Color::BrightYellow, Color::BrightCyan, Color::BrightMagenta];
+
                 let rgb_layout = proto.get_rgb_layout()?;
                 let regions = proto.get_mixed_regions()?;
+                let mut builder = tabled::builder::Builder::with_capacity(
+                    rgb_layout.get_row_count(),
+                    rgb_layout.get_col_count(),
+                );
                 for row in rgb_layout.matrix.iter() {
-                    for col in row.iter() {
-                        match col {
-                            Some(idx) => print!(
-                                "{:^3} ",
-                                regions.regions.get(*idx as usize).map_or_else(
+                    builder.push_record(row.iter().map(|col| {
+                        format!(
+                            "{:^3}",
+                            match col {
+                                Some(idx) => regions.regions.get(*idx as usize).map_or_else(
                                     || "?".to_string().red(),
-                                    |&reg| reg
-                                        .to_string()
-                                        .color(COLORS[reg as usize % COLORS.len()])
-                                        .bold()
-                                )
-                            ),
-                            None => print!("{}  ", "--".blue().dimmed()),
-                        }
-                    }
-                    println!();
+                                    |&reg| {
+                                        reg.to_string()
+                                            .color(COLORS[reg as usize % COLORS.len()])
+                                            .bold()
+                                    },
+                                ),
+                                None => "---".blue().dimmed(),
+                            }
+                        )
+                    }));
                 }
+
+                println!("{}", builder.build_layout());
             }
         }
         Ok(())

@@ -23,25 +23,8 @@
 mod common;
 
 mod rgb {
-    use anyhow::Result;
-    use via_protocol_keychron::VKFeatures;
-
-    use crate::common::vk_command;
-
+    mod info;
     mod mixed_effect;
     mod mixed_layout;
     mod per_key;
-    mod info;
-
-    fn check_feature(kbd: &str, feature: VKFeatures) -> Result<bool> {
-        let ret = vk_command().args(["info", "--device", kbd]).output()?;
-        assert!(ret.status.success(), "failed to get device info");
-        let features = str::from_utf8(&ret.stdout)?
-            .lines()
-            .find(|l| l.starts_with("Features"))
-            .expect("features not found");
-        tracing::trace!(features);
-        let feature = yaml_serde::to_string(&feature)?.trim().to_string();
-        Ok(features.contains(feature.as_str()))
-    }
 }

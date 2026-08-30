@@ -25,6 +25,8 @@ use clap::Args;
 use colored::Colorize;
 use via_protocol_keychron::{VKRgbTrait, ViaKeychronProtocol};
 
+use crate::utils::TabledLayout;
+
 /// Display the keyboard led layout
 #[derive(Args)]
 pub struct Layout {}
@@ -33,15 +35,24 @@ impl Layout {
     pub fn execute(&self, proto: &ViaKeychronProtocol) -> Result<()> {
         let rgb_layout = proto.get_rgb_layout()?;
         println!("{}", "RGB Led Layout".blue().bold().underline());
+        let mut builder = tabled::builder::Builder::with_capacity(
+            rgb_layout.get_row_count(),
+            rgb_layout.get_col_count(),
+        );
+
         for row in rgb_layout.matrix.iter() {
-            for col in row.iter() {
-                match col {
-                    Some(idx) => print!("{:^3} ", idx.to_string().blue()),
-                    None => print!("{}  ", "--".blue().dimmed()),
-                }
-            }
-            println!();
+            builder.push_record(row.iter().map(|col| {
+                format!(
+                    "{:^3}",
+                    match col {
+                        Some(idx) => idx.to_string().blue(),
+                        None => "---".blue().dimmed(),
+                    }
+                )
+            }));
         }
+
+        println!("{}", builder.build_layout());
         Ok(())
     }
 }

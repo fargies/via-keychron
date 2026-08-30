@@ -106,13 +106,13 @@ impl Info {
                         analog.profile_info.get_row_count()
                     )
                 ),
-                ("Analog Keys", analog.profile_info.get_key_count()),
+                ("Analog Keys Count", analog.profile_info.get_key_count()),
                 (
-                    "Analog Profile Count",
+                    "Analog Profiles Count",
                     analog.profile_info.get_profile_count()
                 ),
                 (
-                    "Analog Profile Index",
+                    "Analog Current Profile Index",
                     analog.profile_info.get_current_profile()
                 ),
                 ("Analog SOCD Count", analog.profile_info.get_socd_count()),

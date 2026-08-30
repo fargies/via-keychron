@@ -32,7 +32,8 @@ use via_protocol_keychron::{
 use crate::{
     print_list,
     utils::{
-        Colored, DisplayIter, RangeGeneric, vkhsv_to_colored, yaml_arg_parse, yaml_arg_parse_stdin,
+        Colored, DisplayIter, RangeGeneric, TabledLayout, vkhsv_to_colored, yaml_arg_parse,
+        yaml_arg_parse_stdin,
     },
 };
 
@@ -197,31 +198,36 @@ impl PerKey {
                 let rgb_layout = proto.get_rgb_layout()?;
                 let config = VKRgbPerKeyConfig::load(proto)?;
                 println!("{}", "RGB Per-Key Layout".blue().bold().underline());
+                let mut builder = tabled::builder::Builder::with_capacity(
+                    rgb_layout.get_row_count(),
+                    rgb_layout.get_col_count(),
+                );
                 for row in rgb_layout.matrix.iter() {
-                    for col in row.iter() {
+                    builder.push_record(row.iter().map(|col| {
                         if *indexes {
                             match col {
                                 Some(idx) if let Some(vkhsv) = config.config.get(*idx as usize) => {
-                                    print!(
-                                        "{:^3} ",
+                                    format!(
+                                        "{:^3}",
                                         idx.to_string().on_color(vkhsv_to_colored(vkhsv))
-                                    );
+                                    )
                                 }
-                                Some(_) => print!("{:^3} ", "?".red()),
-                                None => print!("{:^3} ", "--".blue().dimmed()),
+                                Some(_) => format!("{:^3}", "?".red()),
+                                None => format!("{:^3}", "---".blue().dimmed()),
                             }
                         } else {
                             match col {
                                 Some(idx) if let Some(vkhsv) = config.config.get(*idx as usize) => {
-                                    print!("{:^7} ", Colored(&csscolorparser::Color::from(vkhsv)))
+                                    Colored(&csscolorparser::Color::from(vkhsv)).to_string()
                                 }
-                                Some(_) => print!("{:^7} ", "?".red()),
-                                None => print!("{:^7} ", "--".blue().dimmed()),
+                                Some(_) => format!("{:^7}", "?".red()),
+                                None => format!("{:^7}", "---".blue().dimmed()),
                             }
                         }
-                    }
-                    println!();
+                    }));
                 }
+
+                println!("{}", builder.build_layout());
                 Ok(())
             }
         }

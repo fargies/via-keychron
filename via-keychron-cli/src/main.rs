@@ -101,6 +101,7 @@ enum VKCliCommand {
     Info(info::Info),
     Misc(misc::Misc),
     Rgb(rgb::Rgb),
+    Analog(analog::Analog),
 }
 
 impl VKCli {
@@ -135,6 +136,7 @@ fn main() {
         VKCliCommand::Info(info) => info.show_info(&hid),
         VKCliCommand::Misc(misc) => misc.execute(&hid),
         VKCliCommand::Rgb(rgb) => rgb.execute(&hid),
+        VKCliCommand::Analog(analog) => analog.execute(&hid),
     };
 
     if let Err(err) = ret {

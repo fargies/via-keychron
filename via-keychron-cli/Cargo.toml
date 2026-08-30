@@ -17,6 +17,8 @@ hidapi = "2.6.6"
 num-traits = "0.2.19"
 regex = "1.13.1"
 serde = { version = "1.0.229", features = ["derive"] }
+tabled = { version = "0.21.0", features = ["ansi"] }
+terminal_size = "0.4.4"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 via_protocol_keychron = { path = "../via-protocol-keychron", features = [

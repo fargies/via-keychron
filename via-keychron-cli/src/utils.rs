@@ -29,6 +29,9 @@ pub(crate) use clap_ext::*;
 mod colored_ext;
 pub(crate) use colored_ext::*;
 
+mod tabled_ext;
+pub(crate) use tabled_ext::*;
+
 pub(crate) enum DisplayAsDebug<'a, T> {
     Borrowed(&'a T),
     Owned(T),

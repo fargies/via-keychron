@@ -25,10 +25,7 @@ mod tests {
     use serial_test::file_serial;
     use via_protocol_keychron::VKFeatures;
 
-    use crate::{
-        common::{get_keyboard, test_command_output},
-        rgb::check_feature,
-    };
+    use crate::common::{check_feature, get_keyboard, test_command_output};
 
     #[test]
     #[file_serial(device)]
